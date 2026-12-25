@@ -1,6 +1,6 @@
 # Module 04: Client features: letting the server ask
 
-*FastMCP 3.x edition · Module 4 of 13*
+*FastMCP 4.x edition · Module 4 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-4-client-features-letting-the-server-ask)
 
@@ -33,7 +33,7 @@ The idea to hold onto is how a server asks. Before 2026-07-28 it sent a request 
 
 ## Code inventory
 
-[Browse the FastMCP-adapted examples](code-examples.md). The inventory contains **13 block excerpts** and **143 inline code spans**; snippets may need the setup and context described in the course.
+[Browse the FastMCP 4.2 examples](code-examples.md). The inventory contains the validated elicitation server and FastMCP client used in the course lab.
 
 ## Course navigation
 

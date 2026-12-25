@@ -93,7 +93,7 @@ def anthropic_ask(**client_options: Any) -> Ask:
 
 
 async def run_agent(client: Client, ask: Ask, prompt: str, approve: Approve) -> str:
-    listed = (await client.list_tools()).tools
+    listed = await client.list_tools()
     by_name = {t.name: t for t in listed}
     api_tools = [to_api_tool(t) for t in listed]
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
@@ -115,7 +115,7 @@ async def run_agent(client: Client, ask: Ask, prompt: str, approve: Approve) -> 
             elif tool.annotations and tool.annotations.destructive_hint and not await approve(tool, block.input):
                 outcome, is_error = "The user declined to run this tool.", True
             else:
-                result = await client.call_tool(block.name, block.input)
+                result = await client.call_tool(block.name, block.input, raise_on_error=False)
                 outcome, is_error = result_text(result), bool(result.is_error)
             results.append({"type": "tool_result", "tool_use_id": block.id, "content": outcome, "is_error": is_error})
         messages.append({"role": "user", "content": results})
@@ -317,7 +317,7 @@ TypeError: "Could not resolve authentication method. Expected one of api_key, au
 - Source paragraph 1190, span 1: `anthropic.lib.tools.mcp`
 - Source paragraph 1190, span 2: `async_mcp_tool`
 - Source paragraph 1193, span 1: `notebook`
-- Source paragraph 1195, span 1: `mcp==2.3.0`
+- Source paragraph 1195, span 1: `fastmcp==4.2.11`
 - Source paragraph 1195, span 2: `anthropic`
 - Source paragraph 1195, span 3: `httpx2`
 - Source paragraph 1195, span 4: `httpx`

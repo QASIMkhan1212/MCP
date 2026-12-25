@@ -10,7 +10,7 @@ Block excerpts preserve their line breaks; inline code is listed separately. Fra
 ```bash
 uv init notebook
 cd notebook
-uv add "mcp==2.3.0"
+uv add "fastmcp==4.2.11"
 uv add --dev pytest
 ```
 
@@ -23,13 +23,14 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, cast
 
 from pydantic import BaseModel, Field
 
 from fastmcp import FastMCP
 from fastmcp import Context
 from fastmcp.exceptions import NotFoundError, ToolError
+from mcp.types import ToolAnnotations
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,13 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 
 
 mcp = FastMCP("Notebook", version="0.1.0", lifespan=app_lifespan)
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+ADDITIVE = ToolAnnotations(destructive_hint=False, open_world_hint=False)
+DESTRUCTIVE = ToolAnnotations(destructive_hint=True, open_world_hint=False)
 
+
+def database(ctx: Context) -> sqlite3.Connection:
+    return cast(AppContext, ctx.lifespan_context).db
 
 
 class Note(BaseModel):
@@ -68,14 +75,14 @@ def to_note(row: sqlite3.Row) -> Note:
     return Note(id=row["id"], text=row["text"], tags=[t for t in row["tags"].split(",") if t])
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDITIVE)
 def add_note(
     text: Annotated[str, Field(min_length=1, max_length=500, description="The note itself.")],
-    ctx: Context[AppContext],
+    ctx: Context,
     tags: Annotated[list[str] | None, Field(description="Optional short labels, for example ['work'].")] = None,
 ) -> Note:
     """Save a new note and return it with its id."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     cursor = db.execute("INSERT INTO notes (text, tags) VALUES (?, ?)", (text, ",".join(tags or [])))
     db.commit()
     logger.info("added note %s", cursor.lastrowid)
@@ -83,10 +90,10 @@ def add_note(
     return to_note(row)
 
 
-@mcp.tool
-def search_notes(query: str, ctx: Context[AppContext], limit: Annotated[int, Field(ge=1, le=50)] = 10) -> list[Note]:
+@mcp.tool(annotations=READ_ONLY)
+def search_notes(query: str, ctx: Context, limit: Annotated[int, Field(ge=1, le=50)] = 10) -> list[Note]:
     """Find notes whose text or tags contain the query. Returns at most `limit` notes, newest first."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     pattern = f"%{query}%"
     # Always pass values as parameters (the ? marks). Never build SQL by gluing strings together.
     rows = db.execute(
@@ -95,10 +102,10 @@ def search_notes(query: str, ctx: Context[AppContext], limit: Annotated[int, Fie
     return [to_note(r) for r in rows]
 
 
-@mcp.tool
-def delete_note(note_id: int, ctx: Context[AppContext]) -> str:
+@mcp.tool(annotations=DESTRUCTIVE)
+def delete_note(note_id: int, ctx: Context) -> str:
     """Permanently delete one note by id."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     cursor = db.execute("DELETE FROM notes WHERE id = ?", (note_id,))
     db.commit()
     if cursor.rowcount == 0:
@@ -107,10 +114,10 @@ def delete_note(note_id: int, ctx: Context[AppContext]) -> str:
     return f"Deleted note {note_id}."
 
 
-@mcp.tool
-async def export_notes(ctx: Context[AppContext]) -> str:
+@mcp.tool(annotations=READ_ONLY)
+async def export_notes(ctx: Context) -> str:
     """Export every note as a Markdown list, reporting progress as it goes."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     rows = db.execute("SELECT * FROM notes ORDER BY id").fetchall()
     lines = []
     for done, row in enumerate(rows, start=1):
@@ -120,14 +127,14 @@ async def export_notes(ctx: Context[AppContext]) -> str:
     return "\n".join(lines) or "(no notes yet)"
 
 
-@mcp.resource("notes://{note_id}", )
-def read_note(note_id: int, ctx: Context[AppContext]) -> Note:
+@mcp.resource("notes://{note_id}", mime_type="application/json")
+def read_note(note_id: int, ctx: Context) -> str:
     """One note, by id."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     row = db.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
     if row is None:
         raise NotFoundError(f"No note with id {note_id}.")
-    return to_note(row)
+    return to_note(row).model_dump_json()
 
 
 @mcp.prompt
@@ -157,7 +164,7 @@ def anyio_backend():
 
 @pytest.fixture
 async def client():
-    async with Client(mcp, raise_exceptions=True) as c:
+    async with Client(mcp) as c:
         yield c
 
 
@@ -183,7 +190,7 @@ async def test_search_treats_the_query_as_data_not_sql(client: Client):
 
 @pytest.mark.anyio
 async def test_deleting_a_missing_note_is_a_readable_tool_error(client: Client):
-    result = await client.call_tool("delete_note", {"note_id": 99})
+    result = await client.call_tool("delete_note", {"note_id": 99}, raise_on_error=False)
 
     assert result.is_error
     assert "No note with id 99" in result.content[0].text
@@ -198,14 +205,14 @@ async def test_export_reports_progress_in_order(client: Client):
     async def record(progress: float, total: float | None, message: str | None) -> None:
         seen.append(progress)
 
-    await client.call_tool("export_notes", {}, progress_callback=record)
+    await client.call_tool("export_notes", {}, progress_handler=record)
 
     assert seen == [1, 2, 3]
 
 
 @pytest.mark.anyio
 async def test_the_model_never_sees_the_context_parameter(client: Client):
-    tools = {t.name: t for t in (await client.list_tools()).tools}
+    tools = {t.name: t for t in await client.list_tools()}
 
     assert set(tools["add_note"].input_schema["properties"]) == {"text", "tags"}
     assert tools["search_notes"].annotations.read_only_hint is True
@@ -319,8 +326,8 @@ sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in
 - Source paragraph 1058, span 1: `pytest`
 - Source paragraph 1058, span 2: `Client(mcp)`
 - Source paragraph 1061, span 1: `Context`
-- Source paragraph 1061, span 2: `ctx.request_context.lifespan_context`
-- Source paragraph 1061, span 3: `Context[AppContext]`
+- Source paragraph 1061, span 2: `ctx.lifespan_context`
+- Source paragraph 1061, span 3: `Context`
 - Source paragraph 1061, span 4: `Context`
 - Source paragraph 1062, span 1: `logging`
 - Source paragraph 1063, span 1: `def`
@@ -332,7 +339,7 @@ sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in
 - Source paragraph 1072, span 2: `NOTEBOOK_DB`
 - Source paragraph 1072, span 3: `:memory:`
 - Source paragraph 1072, span 4: `AppContext`
-- Source paragraph 1072, span 5: `ctx: Context[AppContext]`
+- Source paragraph 1072, span 5: `ctx: Context`
 - Source paragraph 1072, span 6: `Field(...)`
 - Source paragraph 1072, span 7: `text`
 - Source paragraph 1072, span 8: `limit`
@@ -345,7 +352,7 @@ sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in
 - Source paragraph 1072, span 15: `print`
 - Source paragraph 1073, span 1: `test_server.py`
 - Source paragraph 1075, span 1: `uv run pytest -q`
-- Source paragraph 1077, span 1: `raise_exceptions=True`
+- Source paragraph 1077, span 1: `raise_on_error=False`
 - Source paragraph 1077, span 2: `delete_note`
 - Source paragraph 1077, span 3: `is_error`
 - Source paragraph 1078, span 1: `persist_check.py`
@@ -379,12 +386,12 @@ sqlite3.ProgrammingError: SQLite objects created in a thread can only be used in
 - Source paragraph 1104, span 1: `?`
 - Source paragraph 1105, span 1: `logger.info`
 - Source paragraph 1106, span 1: `check_same_thread=False`
-- Source paragraph 1107, span 1: `raise_exceptions=True`
+- Source paragraph 1107, span 1: `raise_on_error=False`
 - Source paragraph 1108, span 1: `claude mcp add --env NOTEBOOK_DB=... notebook -- ...`
 - Source paragraph 1110, span 1: `yield`
 - Source paragraph 1110, span 2: `finally`
-- Source paragraph 1111, span 1: `ctx.request_context.lifespan_context`
-- Source paragraph 1111, span 2: `ctx.request_context.lifespan_context.db`
+- Source paragraph 1111, span 1: `ctx.lifespan_context`
+- Source paragraph 1111, span 2: `database(ctx)`
 - Source paragraph 1112, span 1: `ToolError`
 - Source paragraph 1113, span 1: `' OR 1=1 --`
 - Source paragraph 1115, span 1: `def`

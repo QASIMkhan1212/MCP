@@ -1,6 +1,6 @@
 # Module 06: Using MCP today: Claude Desktop, Claude Code and connectors
 
-*FastMCP 3.x edition · Module 6 of 13*
+*FastMCP 4.x edition · Module 6 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-6-using-mcp-today-claude-desktop-claude-code-and-connectors)
 

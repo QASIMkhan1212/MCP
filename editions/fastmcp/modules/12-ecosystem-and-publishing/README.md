@@ -1,6 +1,6 @@
 # Module 12: The MCP ecosystem and where it is going
 
-*FastMCP 3.x edition · Module 12 of 13*
+*FastMCP 4.x edition · Module 12 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-12-the-mcp-ecosystem-and-where-it-is-going)
 

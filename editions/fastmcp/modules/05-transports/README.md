@@ -1,6 +1,6 @@
 # Module 05: Transports: stdio and Streamable HTTP
 
-*FastMCP 3.x edition · Module 5 of 13*
+*FastMCP 4.x edition · Module 5 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-5-transports-stdio-and-streamable-http)
 

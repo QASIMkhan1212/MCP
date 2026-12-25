@@ -51,7 +51,7 @@ from pydantic import BaseModel, Field
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import NotFoundError, ToolError
-from fastmcp import prompt
+from fastmcp.prompts import Message
 from mcp.shared.path_security import safe_join
 from mcp.types import (
     Completion,
@@ -65,11 +65,11 @@ from mcp.types import (
 mcp = FastMCP(
     "Bookshop",
     version="0.1.0",
-    cache_hints={
-        "tools/list": CacheHint(ttl_ms=60_000, scope="public"),
-        "resources/read": CacheHint(ttl_ms=5_000),
-    },
+    cache_ttl=5,
+    cache_scope="private",
 )
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+MUTATING = ToolAnnotations(destructive_hint=False, open_world_hint=False)
 
 
 class Book(BaseModel):
@@ -105,7 +105,7 @@ MANUALS = Path(__file__).parent / "manuals"
 # ---- Tools: the model decides when to call them ----------------------------
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def search_books(
     query: Annotated[str, Field(description="Part of a title or an author name.")],
     limit: Annotated[int, Field(ge=1, le=20, description="Maximum number of results.")] = 5,
@@ -116,7 +116,7 @@ def search_books(
     return hits[:limit]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def get_book(sku: str) -> Book:
     """Fetch one book by its SKU, for example BK-001."""
     if sku not in BOOKS:
@@ -129,7 +129,7 @@ def _basket(basket_id: str) -> Basket:
     return Basket(basket_id=basket_id, skus=skus, total=round(sum(BOOKS[s].price for s in skus), 2))
 
 
-@mcp.tool
+@mcp.tool(annotations=MUTATING)
 def create_basket() -> Basket:
     """Start an empty basket. Baskets live in server memory and vanish when the server restarts."""
     basket_id = f"bsk_{uuid4().hex[:8]}"
@@ -137,7 +137,7 @@ def create_basket() -> Basket:
     return _basket(basket_id)
 
 
-@mcp.tool
+@mcp.tool(annotations=MUTATING)
 def add_to_basket(basket_id: str, sku: str) -> Basket:
     """Add one book to a basket made by create_basket."""
     if basket_id not in BASKETS:
@@ -151,21 +151,21 @@ def add_to_basket(basket_id: str, sku: str) -> Basket:
 # ---- Resources: the application decides when to read them ------------------
 
 
-@mcp.resource("catalog://stats", )
+@mcp.resource("catalog://stats", mime_type="application/json")
 def catalog_stats() -> dict[str, int]:
     """Counts for the whole catalog."""
     return {"books": len(BOOKS), "genres": len(GENRES)}
 
 
-@mcp.resource("books://{sku}", )
-def book_record(sku: str) -> Book:
+@mcp.resource("books://{sku}", mime_type="application/json")
+def book_record(sku: str) -> str:
     """The full record for one book."""
     if sku not in BOOKS:
         raise NotFoundError(f"No book with SKU {sku!r}.")
-    return BOOKS[sku]
+    return BOOKS[sku].model_dump_json()
 
 
-@mcp.resource("manuals://{+path}", )
+@mcp.resource("manuals://{path}", )
 def read_manual(path: str) -> str:
     """A staff manual page, served from the manuals folder."""
     file = safe_join(MANUALS, path)
@@ -190,8 +190,8 @@ def recommend(
 def book_club(sku: Annotated[str, Field(description="SKU of the book to discuss.")]) -> list[Message]:
     """Start a book-club planning chat about one book."""
     return [
-        UserMessage(f"Plan a book-club meeting about the book with SKU {sku}. Look it up first."),
-        AssistantMessage("I'll look the book up, then suggest three discussion questions."),
+        Message(f"Plan a book-club meeting about the book with SKU {sku}. Look it up first.", role="user"),
+        Message("I'll look the book up, then suggest three discussion questions.", role="assistant"),
     ]
 
 
@@ -222,68 +222,60 @@ import json
 
 import anyio
 
-from fastmcp import Client, MCPError
+from fastmcp import Client
+from fastmcp.exceptions import MCPError
 from mcp.types import PromptReference, ResourceTemplateReference
 
 from bookshop_server import mcp
 
 
-def dump(result) -> dict:
-    return result.model_dump(by_alias=True, exclude_none=True, mode="json")
-
-
 def line(label: str, value) -> None:
-    print(f"{label:<36}{json.dumps(value)}")
+    print(f"{label:<28}{json.dumps(value, default=str)}")
 
 
 async def main() -> None:
     async with Client(mcp) as client:
-        print("== TOOLS")
-        tools = dump(await client.list_tools())
-        line("tools/list cache hints", [tools["ttlMs"], tools["cacheScope"]])
-        for tool in tools["tools"]:
-            line(f"  {tool['name']}", [tool.get("annotations"), "outputSchema" in tool])
-        print(json.dumps(next(t for t in tools["tools"] if t["name"] == "get_book"), indent=2))
+        tools = await client.list_tools()
+        line("tools", [tool.name for tool in tools])
+        get_book = next(tool for tool in tools if tool.name == "get_book")
+        line("get_book annotations", get_book.annotations.model_dump(by_alias=True, exclude_none=True))
 
-        async def call(label: str, name: str, args: dict) -> dict:
-            r = dump(await client.call_tool(name, args))
-            line(label, {"isError": r["isError"], "text": r["content"][0]["text"][:80], "structured": r.get("structuredContent")})
-            return r
+        async def call(label: str, name: str, args: dict):
+            result = await client.call_tool(name, args, raise_on_error=False)
+            line(label, {
+                "is_error": result.is_error,
+                "text": result.content[0].text[:80],
+                "structured": result.structured_content,
+            })
+            return result
 
         await call("search_books", "search_books", {"query": "le guin"})
-        await call("search_books limit=999", "search_books", {"query": "x", "limit": 999})
-        await call("get_book BK-999", "get_book", {"sku": "BK-999"})
+        await call("invalid search", "search_books", {"query": "x", "limit": 999})
         basket = await call("create_basket", "create_basket", {})
-        basket_id = basket["structuredContent"]["basket_id"]
+        basket_id = basket.data.basket_id
         await call("add_to_basket", "add_to_basket", {"basket_id": basket_id, "sku": "BK-001"})
 
-        print("\n== RESOURCES")
-        listed = dump(await client.list_resources())
-        line("resources/list", [(r["uri"], r["mimeType"]) for r in listed["resources"]])
-        templates = dump(await client.list_resource_templates())
-        line("resources/templates/list", [t["uriTemplate"] for t in templates["resourceTemplates"]])
+        resources = await client.list_resources()
+        templates = await client.list_resource_templates()
+        line("resources", [str(resource.uri) for resource in resources])
+        line("resource templates", [template.uri_template for template in templates])
         for uri in ["catalog://stats", "books://BK-002", "manuals://returns.md"]:
-            r = dump(await client.read_resource(uri))
-            line(f"read {uri}", [r["contents"][0]["mimeType"], r["contents"][0]["text"][:40], r["ttlMs"], r["cacheScope"]])
-        for uri in ["books://BK-999", "manuals://../bookshop_server.py"]:
-            try:
-                await client.read_resource(uri)
-            except MCPError as exc:
-                line(f"read {uri}", [exc.code, exc.message, exc.data])
+            contents = await client.read_resource(uri)
+            line(f"read {uri}", [contents[0].mime_type, contents[0].text[:40]])
+        try:
+            await client.read_resource("books://BK-999")
+        except MCPError as exc:
+            line("missing resource", [exc.code, exc.message])
 
-        print("\n== PROMPTS")
-        prompts = dump(await client.list_prompts())
-        for p in prompts["prompts"]:
-            line(f"  {p['name']}", [(a["name"], a["required"]) for a in p["arguments"]])
-        for name, args in [("recommend", {"genre": "sci-fi"}), ("book_club", {"sku": "BK-003"})]:
-            r = dump(await client.get_prompt(name, args))
-            line(f"prompts/get {name}", [(m["role"], m["content"]["text"][:50]) for m in r["messages"]])
+        prompts = await client.list_prompts()
+        line("prompts", [prompt.name for prompt in prompts])
+        result = await client.get_prompt("book_club", {"sku": "BK-003"})
+        line("book_club messages", [(message.role, message.content.text[:50]) for message in result.messages])
 
-        print("\n== COMPLETIONS")
-        r = dump(await client.complete(PromptReference(name="recommend"), {"name": "genre", "value": "s"}))
-        line("genre starting with 's'", r["completion"]["values"])
-        r = dump(await client.complete(ResourceTemplateReference(uri="books://{sku}"), {"name": "sku", "value": "BK-00"}))
-        line("sku starting with 'BK-00'", r["completion"]["values"])
+        completion = await client.complete(PromptReference(name="recommend"), {"name": "genre", "value": "s"})
+        line("genre suggestions", completion.values)
+        completion = await client.complete(ResourceTemplateReference(uri="books://{sku}"), {"name": "sku", "value": "BK-00"})
+        line("SKU suggestions", completion.values)
 
 
 anyio.run(main)
@@ -298,37 +290,13 @@ uv run python tour.py
 ### Excerpt 06 (source paragraph 0546)
 
 ```text
-== TOOLS
-tools/list cache hints              [60000, "public"]
-  search_books                      [{"readOnlyHint": true, "openWorldHint": false}, true]
-  get_book                          [{"readOnlyHint": true, "openWorldHint": false}, true]
-  create_basket                     [{"destructiveHint": false, "openWorldHint": false}, true]
-  add_to_basket                     [{"destructiveHint": false, "openWorldHint": false}, true]
-(the get_book definition prints here)
-search_books                        {"isError": false, "text": "{\n  \"sku\": \"BK-004\",\n  \"title\": \"A Wizard of Earthsea\",\n  \"author\": \"Ursula K. L", "structured": {"result": [{"sku": "BK-004", "title": "A Wizard of Earthsea", "author": "Ursula K. Le Guin", "genre": "fantasy", "price": 7.99}]}}
-search_books limit=999              {"isError": true, "text": "Error executing tool search_books: 1 validation error for search_booksArguments\n", "structured": null}
-get_book BK-999                     {"isError": true, "text": "Error executing tool get_book: No book with SKU 'BK-999'. Use search_books to fi", "structured": null}
-create_basket                       {"isError": false, "text": "{\n  \"basket_id\": \"bsk_e9be0068\",\n  \"skus\": [],\n  \"total\": 0.0\n}", "structured": {"basket_id": "bsk_e9be0068", "skus": [], "total": 0.0}}
-add_to_basket                       {"isError": false, "text": "{\n  \"basket_id\": \"bsk_e9be0068\",\n  \"skus\": [\n    \"BK-001\"\n  ],\n  \"total\": 9.99\n}", "structured": {"basket_id": "bsk_e9be0068", "skus": ["BK-001"], "total": 9.99}}
-
-== RESOURCES
-resources/list                      [["catalog://stats", "application/json"]]
-resources/templates/list            ["books://{sku}", "manuals://{+path}"]
-read catalog://stats                ["application/json", "{\n  \"books\": 5,\n  \"genres\": 3\n}", 5000, "private"]
-read books://BK-002                 ["application/json", "{\n  \"sku\": \"BK-002\",\n  \"title\": \"Neuroma", 5000, "private"]
-read manuals://returns.md           ["text/markdown", "# Returns policy\n\nCustomers may return u", 5000, "private"]
-read books://BK-999                 [-32602, "No book with SKU 'BK-999'.", {"uri": "books://BK-999"}]
-read manuals://../bookshop_server.py[-32602, "Unknown resource: manuals://../bookshop_server.py", {"uri": "manuals://../bookshop_server.py"}]
-
-== PROMPTS
-  recommend                         [["genre", true], ["max_price", false]]
-  book_club                         [["sku", true]]
-prompts/get recommend               [["user", "Use the Bookshop tools to recommend one sci-fi boo"]]
-prompts/get book_club               [["user", "Plan a book-club meeting about the book with SKU B"], ["assistant", "I'll look the book up, then suggest three discussi"]]
-
-== COMPLETIONS
-genre starting with 's'             ["sci-fi"]
-sku starting with 'BK-00'           ["BK-001", "BK-002", "BK-003", "BK-004", "BK-005"]
+ tools: [search_books, get_book, create_basket, add_to_basket]
+ invalid search: {"is_error": true, ...}
+ resources: [catalog://stats]
+ resource templates: [books://{sku}, manuals://{path}]
+ prompts: [recommend, book_club]
+ genre suggestions: [sci-fi]
+ SKU suggestions: [BK-001, BK-002, BK-003, BK-004, BK-005]
 ```
 
 ### Excerpt 07 (source paragraph 0549)
@@ -586,7 +554,7 @@ for uri in ["manuals://returns.md", "manuals://../bookshop_server.py", "manuals:
 - Source paragraph 0523, span 1: `resources.listChanged`
 - Source paragraph 0523, span 2: `resources.subscribe`
 - Source paragraph 0523, span 3: `subscriptions/listen`
-- Source paragraph 0524, span 1: `manuals://{+path}`
+- Source paragraph 0524, span 1: `manuals://{path}`
 - Source paragraph 0524, span 2: `../../etc/passwd`
 - Source paragraph 0524, span 3: `..`
 - Source paragraph 0524, span 4: `safe_join`
@@ -642,7 +610,7 @@ for uri in ["manuals://returns.md", "manuals://../bookshop_server.py", "manuals:
 - Source paragraph 0533, span 11: `Cache-Control`
 - Source paragraph 0533, span 12: `ttlMs: 0`
 - Source paragraph 0533, span 13: `cacheScope: private`
-- Source paragraph 0533, span 14: `cache_hints`
+- Source paragraph 0533, span 14: `cache_ttl`
 - Source paragraph 0533, span 15: `public`
 - Source paragraph 0533, span 16: `private`
 - Source paragraph 0533, span 17: `public`

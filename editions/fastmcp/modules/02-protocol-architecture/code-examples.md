@@ -51,7 +51,7 @@ Block excerpts preserve their line breaks; inline code is listed separately. Fra
 ```bash
 uv init mcp-lab
 cd mcp-lab
-uv add "fastmcp>=3,<4"
+uv add "fastmcp>=4.2.11,<5"
 ```
 
 ### Excerpt 06 (source paragraph 0339)

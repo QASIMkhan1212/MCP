@@ -1,6 +1,6 @@
 # FastMCP Edition Conversion Notes
 
-This edition adapts the MCP course for FastMCP 3.x while preserving the MCP protocol concepts from the original course.
+This edition adapts the MCP course for FastMCP 4.x while preserving the MCP protocol concepts from the original course.
 
 ## API conventions
 
@@ -24,7 +24,7 @@ This edition adapts the MCP course for FastMCP 3.x while preserving the MCP prot
 
 ## What changed
 
-- Python setup uses `fastmcp>=3,<4`
+- Python setup uses `fastmcp>=4.2.11,<5`
 - Server imports and decorators use FastMCP
 - FastMCP `Client` and `StdioTransport` replace MCP SDK client setup in implementation examples
 - HTTP examples use FastMCP's HTTP transport

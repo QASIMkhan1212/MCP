@@ -33,7 +33,7 @@ version = "0.1.0"
 description = "An MCP server that keeps a student's course deadlines in a local SQLite file."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["fastmcp>=3,<4"]
+dependencies = ["fastmcp>=4.2.11,<5"]
 
 [project.scripts]
 deadline-desk = "deadline_desk.server:main"
@@ -117,19 +117,19 @@ async def client():
 
 
 async def add(client, course="CS101", title="Lab 3 report", due="2026-12-14"):
-    return await client.call_tool("task_add", {"course": course, "title": title, "due": due})
+    return await client.call_tool("task_add", {"course": course, "title": title, "due": due}, raise_on_error=False)
 
 
 # Design (Module 11)
 
 @pytest.mark.anyio
 async def test_the_server_offers_exactly_the_agreed_tools(client):
-    assert {t.name for t in (await client.list_tools()).tools} == TOOLS
+    assert {t.name for t in await client.list_tools()} == TOOLS
 
 
 @pytest.mark.anyio
 async def test_all_tool_definitions_fit_a_small_budget(client):
-    tools = (await client.list_tools()).tools
+    tools = await client.list_tools()
     assert sum(len(definition_text(t)) for t in tools) < 3500
 
 
@@ -156,7 +156,7 @@ async def test_a_long_result_is_cut_short_and_says_how_to_narrow_it(client):
     assert text.startswith("Showing 25 of 30 matching tasks")
     assert "Narrow the search" in text
     assert len(text) < 3000
-    assert (await client.call_tool("tasks_find", {"limit": 500})).is_error
+    assert (await client.call_tool("tasks_find", {"limit": 500}, raise_on_error=False)).is_error
 
 
 @pytest.mark.anyio
@@ -170,10 +170,10 @@ async def test_a_bad_date_comes_back_with_an_example(client, bad):
 @pytest.mark.anyio
 async def test_unknown_or_malformed_ids_point_to_the_search_tool(client):
     for tool, extra in (("task_set_status", {"status": "done"}), ("task_delete", {"confirm": True})):
-        result = await client.call_tool(tool, {"task_id": "T99", **extra})
+        result = await client.call_tool(tool, {"task_id": "T99", **extra}, raise_on_error=False)
         assert result.is_error
         assert "tasks_find" in text_of(result)
-    malformed = await client.call_tool("task_set_status", {"task_id": "banana", "status": "done"})
+    malformed = await client.call_tool("task_set_status", {"task_id": "banana", "status": "done"}, raise_on_error=False)
     assert malformed.is_error
     assert "T7" in text_of(malformed)
 
@@ -193,8 +193,8 @@ async def test_week_ahead_separates_overdue_from_coming_up(client):
 async def test_a_course_resource_and_the_planning_prompt_exist(client):
     await add(client)
     resource = await client.read_resource("desk://course/cs101")
-    assert "Lab 3 report" in resource.contents[0].text
-    assert [p.name for p in (await client.list_prompts()).prompts] == ["plan_my_week"]
+    assert "Lab 3 report" in resource[0].text
+    assert [p.name for p in await client.list_prompts()] == ["plan_my_week"]
     assert "week_ahead" in (await client.get_prompt("plan_my_week")).messages[0].content.text
 
 
@@ -202,7 +202,7 @@ async def test_a_course_resource_and_the_planning_prompt_exist(client):
 
 @pytest.mark.anyio
 async def test_annotations_say_what_each_tool_does(client):
-    tools = {t.name: t.annotations for t in (await client.list_tools()).tools}
+    tools = {t.name: t.annotations for t in await client.list_tools()}
     assert tools["tasks_find"].read_only_hint is True
     assert tools["week_ahead"].read_only_hint is True
     assert tools["task_delete"].destructive_hint is True
@@ -212,7 +212,7 @@ async def test_annotations_say_what_each_tool_does(client):
 @pytest.mark.anyio
 async def test_delete_needs_confirmation(client):
     await add(client)
-    refused = await client.call_tool("task_delete", {"task_id": "T1"})
+    refused = await client.call_tool("task_delete", {"task_id": "T1"}, raise_on_error=False)
     assert refused.is_error
     assert "confirm" in text_of(refused)
     assert "Lab 3 report" in text_of(await client.call_tool("tasks_find", {}))
@@ -274,7 +274,7 @@ async def test_the_real_program_answers_over_stdio(tmp_path, caplog):
     )
     with anyio.fail_after(60):
         async with Client(params) as client:
-            assert {t.name for t in (await client.list_tools()).tools} == TOOLS
+            assert {t.name for t in await client.list_tools()} == TOOLS
             assert "Added T1" in text_of(await add(client))
     # The SDK client logs an error when the server writes a line to stdout that is not a JSON-RPC message.
     errors = [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR]
@@ -283,7 +283,7 @@ async def test_the_real_program_answers_over_stdio(tmp_path, caplog):
 
 @pytest.mark.anyio
 async def test_definitions_have_not_drifted_since_the_snapshot(client):
-    current = {t.name: hashlib.sha256(definition_text(t).encode()).hexdigest() for t in (await client.list_tools()).tools}
+    current = {t.name: hashlib.sha256(definition_text(t).encode()).hexdigest() for t in await client.list_tools()}
     if not SNAPSHOT.exists():
         SNAPSHOT.write_text(json.dumps(current, indent=2) + "\n")
         pytest.fail("tool_snapshot.json did not exist, so it was written. Review it, commit it, and run the tests again.")
@@ -329,13 +329,14 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import groupby
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from pydantic import Field
 
 from fastmcp import FastMCP
 from fastmcp import Context
 from fastmcp.exceptions import NotFoundError, ToolError
+from mcp.types import ToolAnnotations
 
 logger = logging.getLogger(__name__)
 
@@ -377,6 +378,13 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 
 
 mcp = FastMCP("Deadline Desk", version="0.1.0", lifespan=app_lifespan)
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+ADDITIVE = ToolAnnotations(destructive_hint=False, open_world_hint=False)
+DESTRUCTIVE = ToolAnnotations(destructive_hint=True, open_world_hint=False)
+
+
+def database(ctx: Context) -> sqlite3.Connection:
+    return cast(AppContext, ctx.lifespan_context).db
 
 
 def today() -> date:
@@ -419,16 +427,16 @@ def line(row: sqlite3.Row) -> str:
     return f"T{row['id']} | {row['course']} | {row['title']} | due {row['due']} | {row['status']}"
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def tasks_find(
-    ctx: Context[AppContext],
+    ctx: Context,
     course: Annotated[str | None, Field(description="Course code such as CS101. Not case sensitive.")] = None,
     status: Annotated[Status | None, Field(description="Only tasks with this status.")] = None,
     due_before: Annotated[str | None, Field(description="Only tasks due on or before this date, written YYYY-MM-DD.")] = None,
     limit: Annotated[int, Field(ge=1, le=25, description="Most tasks to return. The soonest due come first.")] = 10,
 ) -> str:
     """Find tasks by course, status and due date, soonest due first. Use this for any question about what is due."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     wanted = {
         "course": (course or "").strip() or None,
         "status": status,
@@ -442,16 +450,16 @@ def tasks_find(
     return f"{summary}\n" + ("\n".join(line(r) for r in rows) or "No tasks match.")
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDITIVE)
 def task_add(
     course: Annotated[str, Field(description="Course code, for example CS101. Up to 20 characters.")],
     title: Annotated[str, Field(description="What has to be done, on one line. Up to 120 characters.")],
     due: Annotated[str, Field(description="Due date, written YYYY-MM-DD.")],
-    ctx: Context[AppContext],
+    ctx: Context,
 ) -> str:
     """Add a task to a course and return it with its id."""
     values = (clean(course, "course", 20).upper(), clean(title, "title", 120), parse_date(due))
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     cursor = db.execute("INSERT INTO tasks (course, title, due) VALUES (?, ?, ?)", values)
     db.commit()
     row = db.execute("SELECT * FROM tasks WHERE id = ?", (cursor.lastrowid,)).fetchone()
@@ -459,30 +467,30 @@ def task_add(
     return f"Added {line(row)}"
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDITIVE)
 def task_set_status(
     task_id: Annotated[str, Field(description="A task id such as T7. Use tasks_find if you do not know it.")],
     status: Annotated[Status, Field(description="The new status.")],
-    ctx: Context[AppContext],
+    ctx: Context,
 ) -> str:
     """Mark a task open or done and return the updated task."""
     number = parse_id(task_id)
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     if db.execute("UPDATE tasks SET status = ? WHERE id = ?", (status, number)).rowcount == 0:
         raise missing(number)
     db.commit()
     return f"Updated {line(db.execute('SELECT * FROM tasks WHERE id = ?', (number,)).fetchone())}"
 
 
-@mcp.tool
+@mcp.tool(annotations=DESTRUCTIVE)
 def task_delete(
     task_id: Annotated[str, Field(description="A task id such as T7.")],
-    ctx: Context[AppContext],
+    ctx: Context,
     confirm: Annotated[bool, Field(description="Must be true. Without it nothing is deleted.")] = False,
 ) -> str:
     """Delete a task for good. Ask the user before calling this with confirm=true."""
     number = parse_id(task_id)
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     row = db.execute("SELECT * FROM tasks WHERE id = ?", (number,)).fetchone()
     if row is None:
         raise missing(number)
@@ -493,13 +501,13 @@ def task_delete(
     return f"Deleted {line(row)}"
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def week_ahead(
-    ctx: Context[AppContext],
+    ctx: Context,
     days: Annotated[int, Field(ge=1, le=31, description="How many days to look ahead, counting today.")] = 7,
 ) -> str:
     """List open tasks that are overdue or due in the next few days, grouped by day. Use this for planning."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     start = today()
     end = start + timedelta(days=days - 1)
     rows = db.execute("SELECT * FROM tasks WHERE status = 'open' AND due <= ? ORDER BY due, id", (end.isoformat(),)).fetchall()
@@ -521,9 +529,9 @@ def week_ahead(
 
 
 @mcp.resource("desk://course/{code}", )
-def course_tasks(code: str, ctx: Context[AppContext]) -> str:
+def course_tasks(code: str, ctx: Context) -> str:
     """Every task of one course, soonest due first."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     rows = db.execute("SELECT * FROM tasks WHERE course = ? COLLATE NOCASE ORDER BY due, id LIMIT 200", (code.strip(),)).fetchall()
     if not rows:
         raise NotFoundError(f"No tasks for course '{code}'.")
@@ -684,7 +692,7 @@ crafted = "x', '2026-12-14'), ('ADMIN', 'Send the money"
 
 async def main():
     async with Client(server.mcp) as c:
-        added = await c.call_tool("task_add", {"course": "CS101", "title": crafted, "due": "2026-12-14"})
+        added = await c.call_tool("task_add", {"course": "CS101", "title": crafted, "due": "2026-12-14"}, raise_on_error=False)
         print("task_add ->", added.content[0].text, "| is_error:", added.is_error)
         found = await c.call_tool("tasks_find", {})
         print(found.content[0].text)
@@ -839,7 +847,7 @@ async def main(wheel: str) -> None:
         )
         async with Client(server) as client:
             tools = await client.list_tools()
-            print("tools:", [tool.name for tool in tools.tools])
+            print("tools:", [tool.name for tool in tools])
             result = await client.call_tool("task_add", {"course": "cs101", "title": "installed from the wheel", "due": "2026-12-14"})
             print("task_add ->", result.content[0].text)
         print("database file created:", database.exists())
@@ -1025,13 +1033,13 @@ from server import mcp
 async def main() -> None:
     async with Client(mcp) as client:
         tools = await client.list_tools()
-        print([t.name for t in tools.tools])
+        print([t.name for t in tools])
         ok = await client.call_tool("add", {"a": 2, "b": 3})
         print(ok.content[0].text, ok.is_error)
-        bad = await client.call_tool("divide", {"a": 1, "b": 0})
+        bad = await client.call_tool("divide", {"a": 1, "b": 0}, raise_on_error=False)
         print(bad.content[0].text, bad.is_error)
         page = await client.read_resource("demo://greeting/Ada")
-        print(page.contents[0].text)
+        print(page[0].text)
         prompt = await client.get_prompt("review", {"code": "print(1)"})
         print(prompt.messages[0].content.text.splitlines()[0])
 
@@ -1093,7 +1101,7 @@ def anyio_backend():
 
 @pytest.fixture
 async def client():
-    async with Client(mcp, raise_exceptions=True) as c:
+    async with Client(mcp) as c:
         yield c
 
 
@@ -1106,7 +1114,7 @@ async def test_add(client):
 
 @pytest.mark.anyio
 async def test_divide_by_zero_is_a_readable_error(client):
-    result = await client.call_tool("divide", {"a": 1, "b": 0})
+    result = await client.call_tool("divide", {"a": 1, "b": 0}, raise_on_error=False)
     assert result.is_error
     assert "non-zero" in result.content[0].text
 ```
@@ -1120,7 +1128,7 @@ async def test_divide_by_zero_is_a_readable_error(client):
 
 ### Excerpt 51 (source paragraph 2634)
 
-```python
+```text
 async def functions are not natively supported.
 You need to install a suitable plugin for your async framework, for example:
   - anyio
@@ -1199,7 +1207,7 @@ npx @modelcontextprotocol/inspector --cli node path/to/server/index.js --method 
 ```text
 """Check the parts of the MCP course that behave differently on Windows.
 
-Run it with:   uv run --with "mcp==2.3.0" python windows_check.py
+Run it with:   uv run --with "fastmcp==4.2.11" python windows_check.py
 
 It writes only inside a temporary folder, listens only on 127.0.0.1 and changes nothing else.
 Every line starts with PASS, FAIL, WARN or INFO. This file is plain ASCII on purpose.
@@ -1223,7 +1231,7 @@ try:
     from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 except ImportError:
-    sys.exit('The mcp package is missing. Run: uv run --with "mcp==2.3.0" python windows_check.py')
+    sys.exit('The mcp package is missing. Run: uv run --with "fastmcp==4.2.11" python windows_check.py')
 
 # Urdu "kitab", an accented letter and plain English, written as escapes so this file stays ASCII.
 SAMPLE = "salaam \u06a9\u062a\u0627\u0628 caf\u00e9"
@@ -1357,7 +1365,7 @@ async def over_stdio(command, args):
     params = StdioTransport(command=command, args=args)
     with anyio.fail_after(120):
         async with Client(params) as client:
-            tools = [tool.name for tool in (await client.list_tools()).tools]
+            tools = [tool.name for tool in await client.list_tools()]
             reply = (await client.call_tool("echo", {"text": SAMPLE})).content[0].text
     if tools == ["echo"] and reply == SAMPLE:
         return "PASS", "listed the tool and the non-ASCII text came back unchanged"
@@ -1466,7 +1474,7 @@ if __name__ == "__main__":
 ### Excerpt 58 (source paragraph 2963)
 
 ```bash
-uv run --with "mcp==2.3.0" python windows_check.py
+uv run --with "fastmcp==4.2.11" python windows_check.py
 ```
 
 ### Excerpt 59 (source paragraph 2965)
@@ -1780,7 +1788,7 @@ from fastmcp.client.transports import StdioTransport`
 - Source paragraph 2629, span 4: `anyio`
 - Source paragraph 2640, span 1: `uv init mcp-lab`
 - Source paragraph 2640, span 2: `cd mcp-lab`
-- Source paragraph 2642, span 1: `uv add "fastmcp>=3,<4"`
+- Source paragraph 2642, span 1: `uv add "fastmcp>=4.2.11,<5"`
 - Source paragraph 2644, span 1: `uv add --dev pytest`
 - Source paragraph 2646, span 1: `uv run python server.py`
 - Source paragraph 2648, span 1: `uv run pytest -q`
@@ -1915,7 +1923,7 @@ from fastmcp.client.transports import StdioTransport`
 - Source paragraph 2918, span 1: `401`
 - Source paragraph 2918, span 2: `WWW-Authenticate`
 - Source paragraph 2921, span 1: `421 Invalid Host header`
-- Source paragraph 2923, span 1: `transport_security=TransportSecuritySettings(allowed_hosts=[...], allowed_origins=[...])`
+- Source paragraph 2923, span 1: `mcp.http_app(host_origin_protection=True, allowed_hosts=[...], allowed_origins=[...])`
 - Source paragraph 2924, span 1: `403 Invalid Origin header`
 - Source paragraph 2927, span 1: `http://`
 - Source paragraph 2929, span 1: `--proxy-headers`

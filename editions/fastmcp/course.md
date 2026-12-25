@@ -1,6 +1,6 @@
 # MCP with FastMCP: A Complete Course
 
-> **FastMCP edition.** This variant uses the FastMCP 3.x Python framework. The protocol concepts, labs, diagrams, and MCP 2026-07-28 foundations remain, while server creation, decorators, clients, lifespan, transport, testing, and packaging examples use FastMCP APIs.
+> **FastMCP edition.** This variant uses the FastMCP 4.x Python framework. The protocol concepts, labs, diagrams, and MCP 2026-07-28 foundations remain, while server creation, decorators, clients, lifespan, transport, testing, and packaging examples use FastMCP APIs.
 >
 > Use the [module guides](modules/01-why-mcp-exists/) for concise navigation and the [runnable Hello example](examples/hello/) for a verified starting project.
 
@@ -355,18 +355,18 @@ The rows come from the [2026-07-28 changelog](https://modelcontextprotocol.io/sp
 - Dual-era client with any server: works. On stdio it probes with `server/discover` and falls back to `initialize`; on HTTP it tries a modern request and inspects the body of a 400 response before falling back.
 - Legacy client with a modern-only server: fails, because a legacy client has no way to move forward.
 
-The FastMCP v2 bridges the eras for you. Its `Client` defaults to `mode="auto"`, which probes with `server/discover` and falls back to `initialize`, and its `FastMCP` serves both eras ([SDK protocol versions](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/protocol-versions.md)). The lab below confirms the server side.
+FastMCP 4 serves both protocol eras, and its `Client` defaults to `mode="auto"`, which probes with `server/discover` and falls back to `initialize` ([protocol version support](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/protocol-versions.md)). This does not make every client feature automatically compatible: Module 4 uses the modern multi-round-trip API and explains the explicit work needed for legacy elicitation.
 
 ### Lab 2: Run a handshake by hand
 
 You will start a real MCP server and talk to it with nothing but raw JSON, once in each era. Tested on 2026-12-09 with Python 3.13 and `mcp` 2.3.0. You need Python 3.10 or newer and `uv`, a Python package manager. If you have not installed it yet, follow Set up your computer in Start here.
 
-Step 1: create a project and install the SDK. Pinning below version 3 keeps you on the API this course teaches.
+Step 1: create a project and install FastMCP 4.2 or newer, which provides the client and server APIs used in this course.
 
 ```bash
 uv init mcp-lab
 cd mcp-lab
-uv add "fastmcp>=3,<4"
+uv add "fastmcp>=4.2.11,<5"
 ```
 
 Step 2: save this server as `hello_server.py`. It has one tool, one resource template and one prompt.
@@ -624,7 +624,7 @@ A tool call can also answer with `resultType: "input_required"` when the server 
 
 A test from FastMCP docs helps: could a smarter model have avoided this failure? If yes, return a tool execution error that says what to change, such as `No book with SKU 'BK-999'. Use search_books to find a valid SKU.` If no, it is a protocol error. Clients should hand tool execution errors to the model, and may hand it protocol errors too, though those rarely lead to recovery.
 
-This is what mcp 2.3.0 actually returned over raw stdio for each situation (Lab 3 and its experiments):
+This is what FastMCP 4.2.11 (MCP SDK 2.3.0) actually returned over raw stdio for each situation (Lab 3 and its experiments):
 
 | Situation | Result |
 | --- | --- |
@@ -666,7 +666,7 @@ A resource is a piece of data addressed by a URI. Where a tool is something the 
 
 **Changes.** A server can announce that its resource list changed (`resources.listChanged`) and that a specific resource changed (`resources.subscribe`). Both travel over a `subscriptions/listen` stream, described in the utilities below.
 
-**Security: path safety.** Template values come from the client. If a template such as `manuals://{+path}` feeds a filesystem, a value like `../../etc/passwd` is an attempt to escape your folder. The spec requires servers to validate URIs and to sanitize file paths. The FastMCP adds a default filter before your function runs: it rejects `..` segments that escape, absolute paths and null bytes. It also offers `safe_join`, which resolves a path and checks that it stays inside your base folder; the SDK documents it as catching symlink escapes. The SDK calls the filter a heuristic pre-filter and `safe_join` the real boundary, so use both. Experiment 3 throws six URIs at the lab server.
+**Security: path safety.** Template values come from the client. If a template such as `manuals://{path}` feeds a filesystem, a value like `../../etc/passwd` is an attempt to escape your folder. The spec requires servers to validate URIs and to sanitize file paths. The FastMCP adds a default filter before your function runs: it rejects `..` segments that escape, absolute paths and null bytes. It also offers `safe_join`, which resolves a path and checks that it stays inside your base folder; the SDK documents it as catching symlink escapes. The SDK calls the filter a heuristic pre-filter and `safe_join` the real boundary, so use both. Experiment 3 throws six URIs at the lab server.
 
 ### Prompts
 
@@ -676,7 +676,7 @@ A prompt is a message template that the server offers and the user chooses, usua
 
 Two patterns are worth knowing. Embed a resource so the model receives a document verbatim and the client can show it as an attachment. End with a pre-filled `assistant` message to steer the model's next reply, which `book_club` in the lab does.
 
-The spec says an unknown prompt name and a missing required argument are both `-32602`. On mcp 2.3.0 both came back as `-32603` Internal error (see the `wire.py` output below). The SDK's main branch already raises `-32602`, which a later release may pick up. Because prompt text comes from the server and lands in the model's context, the spec requires validating all prompt inputs and outputs to prevent injection.
+The spec says an unknown prompt name and a missing required argument are both `-32602`. On FastMCP 4.2.11 (MCP SDK 2.3.0) both came back as `-32603` Internal error (see the `wire.py` output below). The SDK's main branch already raises `-32602`, which a later release may pick up. Because prompt text comes from the server and lands in the model's context, the spec requires validating all prompt inputs and outputs to prevent injection.
 
 ### Shared utilities
 
@@ -684,7 +684,7 @@ The spec says an unknown prompt name and a missing required argument are both `-
 
 **Pagination.** The four list operations (`tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`) can return one page and a `nextCursor`. To continue, the client repeats the request with `cursor` set to that value. The rules: the server chooses the page size; cursors are opaque, so clients must not parse or change them; a missing `nextCursor` means the end of the list; an empty string is a valid cursor and is not the end; an invalid cursor should get `-32602`.
 
-**Caching hints.** Results of `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list` and `resources/read` must carry two hints. `ttlMs` is how many milliseconds the client may treat the result as fresh, where 0 means immediately stale. `cacheScope` is `public`, safe to share between users, for example through a gateway, or `private`, reusable only within the same authorization context. They work like HTTP `Cache-Control`: the server caches nothing, and a change notification makes a cached result stale at once. The FastMCP defaults to `ttlMs: 0` and `cacheScope: private`, which is always safe. The lab overrides two with `cache_hints`: the tool list is identical for everyone, so 60 seconds and `public`; resource reads get 5 seconds and stay `private`. Remember that `public` lets any shared cache serve the response to any user, even for an authenticated request. Never use it for user-specific data and never treat `cacheScope` as access control. It is a label, not a lock.
+**Caching hints.** FastMCP 4 configures caching at the server level with `cache_ttl` (seconds) and `cache_scope` (`public` or `private`). The policy applies uniformly to cacheable results; it does not offer per-method `CacheHint` objects. This lab uses a short, private policy because its resource results may be user-specific. `public` lets a shared cache serve a response to any user, even for an authenticated request. Never use it for user-specific data and never treat `cache_scope` as access control. It is a label, not a lock.
 
 **Change notifications.** In 2026-07-28 a client opens a long-lived `subscriptions/listen` request with a filter: `toolsListChanged`, `promptsListChanged`, `resourcesListChanged`, and a list of `resourceSubscriptions` (URIs). The server's first message is `notifications/subscriptions/acknowledged`, naming what it will honor. After that it sends `notifications/tools/list_changed`, `notifications/resources/updated` and so on, each tagged with the subscription id, which is the id of the listen request. The stream ends when the client cancels, the server finishes gracefully, or the transport closes. On stdio the server keeps no subscription state across a reconnect, so the client must send `subscriptions/listen` again. This replaces the older `resources/subscribe` request and the HTTP GET stream. Notifications are an optimization, so a client may always list again.
 
@@ -709,9 +709,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from fastmcp import CacheHint, FastMCP
-from fastmcp.exceptions import ResourceNotFoundError, ToolError
-from fastmcp.prompts.base import AssistantMessage, Message, UserMessage
+from fastmcp import FastMCP
+from fastmcp.exceptions import NotFoundError, ToolError
+from fastmcp.prompts import Message
 from mcp.shared.path_security import safe_join
 from mcp.types import (
     Completion,
@@ -725,11 +725,11 @@ from mcp.types import (
 mcp = FastMCP(
     "Bookshop",
     version="0.1.0",
-    cache_hints={
-        "tools/list": CacheHint(ttl_ms=60_000, scope="public"),
-        "resources/read": CacheHint(ttl_ms=5_000),
-    },
+    cache_ttl=5,
+    cache_scope="private",
 )
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+MUTATING = ToolAnnotations(destructive_hint=False, open_world_hint=False)
 
 
 class Book(BaseModel):
@@ -765,7 +765,7 @@ MANUALS = Path(__file__).parent / "manuals"
 # ---- Tools: the model decides when to call them ----------------------------
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def search_books(
     query: Annotated[str, Field(description="Part of a title or an author name.")],
     limit: Annotated[int, Field(ge=1, le=20, description="Maximum number of results.")] = 5,
@@ -776,7 +776,7 @@ def search_books(
     return hits[:limit]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def get_book(sku: str) -> Book:
     """Fetch one book by its SKU, for example BK-001."""
     if sku not in BOOKS:
@@ -789,7 +789,7 @@ def _basket(basket_id: str) -> Basket:
     return Basket(basket_id=basket_id, skus=skus, total=round(sum(BOOKS[s].price for s in skus), 2))
 
 
-@mcp.tool
+@mcp.tool(annotations=MUTATING)
 def create_basket() -> Basket:
     """Start an empty basket. Baskets live in server memory and vanish when the server restarts."""
     basket_id = f"bsk_{uuid4().hex[:8]}"
@@ -797,7 +797,7 @@ def create_basket() -> Basket:
     return _basket(basket_id)
 
 
-@mcp.tool
+@mcp.tool(annotations=MUTATING)
 def add_to_basket(basket_id: str, sku: str) -> Basket:
     """Add one book to a basket made by create_basket."""
     if basket_id not in BASKETS:
@@ -811,26 +811,26 @@ def add_to_basket(basket_id: str, sku: str) -> Basket:
 # ---- Resources: the application decides when to read them ------------------
 
 
-@mcp.resource("catalog://stats", )
+@mcp.resource("catalog://stats", mime_type="application/json")
 def catalog_stats() -> dict[str, int]:
     """Counts for the whole catalog."""
     return {"books": len(BOOKS), "genres": len(GENRES)}
 
 
-@mcp.resource("books://{sku}", )
-def book_record(sku: str) -> Book:
+@mcp.resource("books://{sku}", mime_type="application/json")
+def book_record(sku: str) -> str:
     """The full record for one book."""
     if sku not in BOOKS:
-        raise ResourceNotFoundError(f"No book with SKU {sku!r}.")
-    return BOOKS[sku]
+        raise NotFoundError(f"No book with SKU {sku!r}.")
+    return BOOKS[sku].model_dump_json()
 
 
-@mcp.resource("manuals://{+path}", )
+@mcp.resource("manuals://{path}", )
 def read_manual(path: str) -> str:
     """A staff manual page, served from the manuals folder."""
     file = safe_join(MANUALS, path)
     if not file.is_file():
-        raise ResourceNotFoundError(f"No manual at {path!r}.")
+        raise NotFoundError(f"No manual at {path!r}.")
     return file.read_text(encoding="utf-8")
 
 
@@ -850,8 +850,8 @@ def recommend(
 def book_club(sku: Annotated[str, Field(description="SKU of the book to discuss.")]) -> list[Message]:
     """Start a book-club planning chat about one book."""
     return [
-        UserMessage(f"Plan a book-club meeting about the book with SKU {sku}. Look it up first."),
-        AssistantMessage("I'll look the book up, then suggest three discussion questions."),
+        Message(f"Plan a book-club meeting about the book with SKU {sku}. Look it up first.", role="user"),
+        Message("I'll look the book up, then suggest three discussion questions.", role="assistant"),
     ]
 
 
@@ -882,68 +882,60 @@ import json
 
 import anyio
 
-from fastmcp import Client, MCPError
+from fastmcp import Client
+from fastmcp.exceptions import MCPError
 from mcp.types import PromptReference, ResourceTemplateReference
 
 from bookshop_server import mcp
 
 
-def dump(result) -> dict:
-    return result.model_dump(by_alias=True, exclude_none=True, mode="json")
-
-
 def line(label: str, value) -> None:
-    print(f"{label:<36}{json.dumps(value)}")
+    print(f"{label:<28}{json.dumps(value, default=str)}")
 
 
 async def main() -> None:
     async with Client(mcp) as client:
-        print("== TOOLS")
-        tools = dump(await client.list_tools())
-        line("tools/list cache hints", [tools["ttlMs"], tools["cacheScope"]])
-        for tool in tools["tools"]:
-            line(f"  {tool['name']}", [tool.get("annotations"), "outputSchema" in tool])
-        print(json.dumps(next(t for t in tools["tools"] if t["name"] == "get_book"), indent=2))
+        tools = await client.list_tools()
+        line("tools", [tool.name for tool in tools])
+        get_book = next(tool for tool in tools if tool.name == "get_book")
+        line("get_book annotations", get_book.annotations.model_dump(by_alias=True, exclude_none=True))
 
-        async def call(label: str, name: str, args: dict) -> dict:
-            r = dump(await client.call_tool(name, args))
-            line(label, {"isError": r["isError"], "text": r["content"][0]["text"][:80], "structured": r.get("structuredContent")})
-            return r
+        async def call(label: str, name: str, args: dict):
+            result = await client.call_tool(name, args, raise_on_error=False)
+            line(label, {
+                "is_error": result.is_error,
+                "text": result.content[0].text[:80],
+                "structured": result.structured_content,
+            })
+            return result
 
         await call("search_books", "search_books", {"query": "le guin"})
-        await call("search_books limit=999", "search_books", {"query": "x", "limit": 999})
-        await call("get_book BK-999", "get_book", {"sku": "BK-999"})
+        await call("invalid search", "search_books", {"query": "x", "limit": 999})
         basket = await call("create_basket", "create_basket", {})
-        basket_id = basket["structuredContent"]["basket_id"]
+        basket_id = basket.data.basket_id
         await call("add_to_basket", "add_to_basket", {"basket_id": basket_id, "sku": "BK-001"})
 
-        print("\n== RESOURCES")
-        listed = dump(await client.list_resources())
-        line("resources/list", [(r["uri"], r["mimeType"]) for r in listed["resources"]])
-        templates = dump(await client.list_resource_templates())
-        line("resources/templates/list", [t["uriTemplate"] for t in templates["resourceTemplates"]])
+        resources = await client.list_resources()
+        templates = await client.list_resource_templates()
+        line("resources", [str(resource.uri) for resource in resources])
+        line("resource templates", [template.uri_template for template in templates])
         for uri in ["catalog://stats", "books://BK-002", "manuals://returns.md"]:
-            r = dump(await client.read_resource(uri))
-            line(f"read {uri}", [r["contents"][0]["mimeType"], r["contents"][0]["text"][:40], r["ttlMs"], r["cacheScope"]])
-        for uri in ["books://BK-999", "manuals://../bookshop_server.py"]:
-            try:
-                await client.read_resource(uri)
-            except MCPError as exc:
-                line(f"read {uri}", [exc.code, exc.message, exc.data])
+            contents = await client.read_resource(uri)
+            line(f"read {uri}", [contents[0].mime_type, contents[0].text[:40]])
+        try:
+            await client.read_resource("books://BK-999")
+        except MCPError as exc:
+            line("missing resource", [exc.code, exc.message])
 
-        print("\n== PROMPTS")
-        prompts = dump(await client.list_prompts())
-        for p in prompts["prompts"]:
-            line(f"  {p['name']}", [(a["name"], a["required"]) for a in p["arguments"]])
-        for name, args in [("recommend", {"genre": "sci-fi"}), ("book_club", {"sku": "BK-003"})]:
-            r = dump(await client.get_prompt(name, args))
-            line(f"prompts/get {name}", [(m["role"], m["content"]["text"][:50]) for m in r["messages"]])
+        prompts = await client.list_prompts()
+        line("prompts", [prompt.name for prompt in prompts])
+        result = await client.get_prompt("book_club", {"sku": "BK-003"})
+        line("book_club messages", [(message.role, message.content.text[:50]) for message in result.messages])
 
-        print("\n== COMPLETIONS")
-        r = dump(await client.complete(PromptReference(name="recommend"), {"name": "genre", "value": "s"}))
-        line("genre starting with 's'", r["completion"]["values"])
-        r = dump(await client.complete(ResourceTemplateReference(uri="books://{sku}"), {"name": "sku", "value": "BK-00"}))
-        line("sku starting with 'BK-00'", r["completion"]["values"])
+        completion = await client.complete(PromptReference(name="recommend"), {"name": "genre", "value": "s"})
+        line("genre suggestions", completion.values)
+        completion = await client.complete(ResourceTemplateReference(uri="books://{sku}"), {"name": "sku", "value": "BK-00"})
+        line("SKU suggestions", completion.values)
 
 
 anyio.run(main)
@@ -955,43 +947,19 @@ Step 4: run it. A few log lines such as `Tool 'get_book' failed: ...` appear on 
 uv run python tour.py
 ```
 
-The output starts with the five-line tools summary shown below, then prints the full `get_book` definition (compare it with the abridged JSON above), then continues as shown. The basket id is random.
+Exact formatting and generated basket ids vary; the output shape below highlights the FastMCP result types and successful completion data.
 
 ```text
-== TOOLS
-tools/list cache hints              [60000, "public"]
-  search_books                      [{"readOnlyHint": true, "openWorldHint": false}, true]
-  get_book                          [{"readOnlyHint": true, "openWorldHint": false}, true]
-  create_basket                     [{"destructiveHint": false, "openWorldHint": false}, true]
-  add_to_basket                     [{"destructiveHint": false, "openWorldHint": false}, true]
-(the get_book definition prints here)
-search_books                        {"isError": false, "text": "{\n  \"sku\": \"BK-004\",\n  \"title\": \"A Wizard of Earthsea\",\n  \"author\": \"Ursula K. L", "structured": {"result": [{"sku": "BK-004", "title": "A Wizard of Earthsea", "author": "Ursula K. Le Guin", "genre": "fantasy", "price": 7.99}]}}
-search_books limit=999              {"isError": true, "text": "Error executing tool search_books: 1 validation error for search_booksArguments\n", "structured": null}
-get_book BK-999                     {"isError": true, "text": "Error executing tool get_book: No book with SKU 'BK-999'. Use search_books to fi", "structured": null}
-create_basket                       {"isError": false, "text": "{\n  \"basket_id\": \"bsk_e9be0068\",\n  \"skus\": [],\n  \"total\": 0.0\n}", "structured": {"basket_id": "bsk_e9be0068", "skus": [], "total": 0.0}}
-add_to_basket                       {"isError": false, "text": "{\n  \"basket_id\": \"bsk_e9be0068\",\n  \"skus\": [\n    \"BK-001\"\n  ],\n  \"total\": 9.99\n}", "structured": {"basket_id": "bsk_e9be0068", "skus": ["BK-001"], "total": 9.99}}
-
-== RESOURCES
-resources/list                      [["catalog://stats", "application/json"]]
-resources/templates/list            ["books://{sku}", "manuals://{+path}"]
-read catalog://stats                ["application/json", "{\n  \"books\": 5,\n  \"genres\": 3\n}", 5000, "private"]
-read books://BK-002                 ["application/json", "{\n  \"sku\": \"BK-002\",\n  \"title\": \"Neuroma", 5000, "private"]
-read manuals://returns.md           ["text/markdown", "# Returns policy\n\nCustomers may return u", 5000, "private"]
-read books://BK-999                 [-32602, "No book with SKU 'BK-999'.", {"uri": "books://BK-999"}]
-read manuals://../bookshop_server.py[-32602, "Unknown resource: manuals://../bookshop_server.py", {"uri": "manuals://../bookshop_server.py"}]
-
-== PROMPTS
-  recommend                         [["genre", true], ["max_price", false]]
-  book_club                         [["sku", true]]
-prompts/get recommend               [["user", "Use the Bookshop tools to recommend one sci-fi boo"]]
-prompts/get book_club               [["user", "Plan a book-club meeting about the book with SKU B"], ["assistant", "I'll look the book up, then suggest three discussi"]]
-
-== COMPLETIONS
-genre starting with 's'             ["sci-fi"]
-sku starting with 'BK-00'           ["BK-001", "BK-002", "BK-003", "BK-004", "BK-005"]
+ tools: [search_books, get_book, create_basket, add_to_basket]
+ invalid search: {"is_error": true, ...}
+ resources: [catalog://stats]
+ resource templates: [books://{sku}, manuals://{path}]
+ prompts: [recommend, book_club]
+ genre suggestions: [sci-fi]
+ SKU suggestions: [BK-001, BK-002, BK-003, BK-004, BK-005]
 ```
 
-Read the output against the module. `search_books` returned a list, so `structured` shows the `{"result": [...]}` wrapper. The two failing tool calls are results with `isError: true`, so `tour.py` printed them instead of crashing. The two failing resource reads raised `MCPError` with code `-32602`. `resources/list` shows only the fixed resource, because the two templates are listed separately. The cache hints differ by method, exactly as configured.
+FastMCP `Client.list_tools()` and the other list methods return lists directly. `call_tool()` returns a `CallToolResult`; `raise_on_error=False` lets this diagnostic print an error result instead of raising. Resource reads return lists of resource contents, while prompt and completion calls return their respective protocol models.
 
 Step 5: probe the protocol directly. The in-memory `Client` is convenient, but it hides the wire. This script starts the server over stdio, as in Lab 2, and prints the raw reply to ten requests that go wrong in different ways. Save it as `wire.py`.
 
@@ -1047,7 +1015,7 @@ server.wait(timeout=10)
 uv run python wire.py
 ```
 
-Expected output on mcp 2.3.0:
+Expected output on FastMCP 4.2.11 (MCP SDK 2.3.0):
 
 ```text
 --- unknown tool
@@ -1160,7 +1128,7 @@ Answers (cover them while you work):
 1. With an explicit handle: one tool returns an identifier and later tools accept it as an argument. Any two of: check authorization on every call, make the handle opaque or unguessable, state its lifetime in the creation tool's description, return a clear tool error when it is unknown or expired.
 1. No. An empty string is a valid cursor. Only a missing `nextCursor` means the end of the list.
 
-Sources: [Tools, spec 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [Resources](https://modelcontextprotocol.io/specification/2026-07-28/server/resources), [Prompts](https://modelcontextprotocol.io/specification/2026-07-28/server/prompts), [Completion](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion), [Pagination](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/pagination), [Caching](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), [Subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions), [Schema reference: ToolAnnotations](https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations), FastMCP docs: [Tools](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/tools.md), [Structured output](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/structured-output.md), [Resources](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/resources.md), [URI templates and path safety](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/uri-templates.md), [Prompts](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/prompts.md), [Completions](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/completions.md), [Handling errors](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/handling-errors.md), [Caching hints](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/caching.md). Release dates from [PyPI](https://pypi.org/project/mcp/), checked 2026-12-09.
+Sources: [Tools, spec 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [Resources](https://modelcontextprotocol.io/specification/2026-07-28/server/resources), [Prompts](https://modelcontextprotocol.io/specification/2026-07-28/server/prompts), [Completion](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/completion), [Pagination](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/pagination), [Caching](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching), [Subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions), [Schema reference: ToolAnnotations](https://modelcontextprotocol.io/specification/2026-07-28/schema#toolannotations), MCP SDK protocol references: [Tools](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/tools.md), [Structured output](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/structured-output.md), [Resources](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/resources.md), [URI templates and path safety](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/uri-templates.md), [Prompts](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/prompts.md), [Completions](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/completions.md), [Handling errors](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/servers/handling-errors.md), [Caching hints](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/caching.md). Release dates from [PyPI](https://pypi.org/project/mcp/), checked 2026-12-09.
 
 ## Module 4: Client features: letting the server ask
 
@@ -1276,7 +1244,7 @@ Why learn them at all? Older servers and clients still use them, and in 2026-07-
 
 ### Progress and cancellation
 
-**Progress.** A tool that says nothing for thirty seconds looks broken. A client that wants updates adds a `progressToken` to the `_meta` of its request. The token is a string or integer and must be unique among the client's active requests. The server may then send `notifications/progress` messages containing that token, a `progress` number, an optional `total` and an optional human-readable `message`. `progress` must increase with every notification, even when the total is unknown, and both numbers may be fractions. Notifications must stop when the request finishes. A server may send none, and both sides should rate-limit. In Python a tool takes a `Context` parameter and calls `await ctx.report_progress(done, total=n, message="...")`, and the client passes `progress_callback=` to `call_tool`. If the client did not ask for progress the call does nothing, so a tool can report unconditionally. A three-step test tool on mcp 2.3.0, over both a 2025-11-25 and a 2026-07-28 connection, delivered three updates in order each time.
+**Progress.** A tool that says nothing for thirty seconds looks broken. A client that wants updates adds a `progressToken` to the `_meta` of its request. The token is a string or integer and must be unique among the client's active requests. The server may then send `notifications/progress` messages containing that token, a `progress` number, an optional `total` and an optional human-readable `message`. `progress` must increase with every notification, even when the total is unknown, and both numbers may be fractions. Notifications must stop when the request finishes. A server may send none, and both sides should rate-limit. In Python a tool takes a `Context` parameter and calls `await ctx.report_progress(done, total=n, message="...")`, and the client passes `progress_handler=` to `call_tool`. If the client did not ask for progress the call does nothing, so a tool can report unconditionally. A three-step test tool on FastMCP 4.2.11 (MCP SDK 2.3.0), over both a 2025-11-25 and a 2026-07-28 connection, delivered three updates in order each time.
 
 **Cancellation.** A client that gives up on a request sends `notifications/cancelled` with the id of that request and an optional `reason`. How it signals this depends on the transport:
 
@@ -1287,273 +1255,88 @@ Why learn them at all? Older servers and clients still use them, and in 2026-07-
 
 A server should stop the work, free what it holds and send no response for a cancelled request. Cancellation can race with completion, so both sides must cope with a notification that arrives too late and ignore ids they do not know. Everyone should set timeouts on requests and cancel when one runs out, with a maximum even if progress keeps arriving. Servers must not send `notifications/cancelled` for anything except closing a `subscriptions/listen` stream. According to FastMCP docs, the SDK cancels your handler for you: an `async def` tool should clean up in a `finally` block, and a plain `def` tool, which runs in a thread, has to call `anyio.from_thread.check_cancelled()` between units of work to notice. This course does not run a cancellation lab, so treat that paragraph as the specification and the SDK docs speaking, not something observed here.
 
-### One server for both eras
+### Modern elicitation with FastMCP 4
 
-A server you write today can meet clients of either era. The FastMCP's answer is the **resolver**. You attach the question to a parameter of the tool with `Annotated[T, Resolve(fn)]`, and the SDK asks it in whichever way the connection allows. On a legacy connection it sends the question directly. On a 2026-07-28 connection it returns an input-required result. Your function never knows which happened. The other two ways to ask belong to one era each. Each cell below marked as run was observed on mcp 2.3.0:
+FastMCP 4.2 supports the modern multi-round-trip form of elicitation. The tool returns an `InputRequiredResult` containing an `ElicitRequest`; the client displays the form, then retries the tool with the response and sealed request state. FastMCP's `Client` drives that loop. These protocol result types come from `mcp.types`; the server, client and context are FastMCP APIs.
 
-| How the server asks | Legacy connection (2025-11-25) | Modern connection (2026-07-28) |
-| --- | --- | --- |
-| A resolver parameter, `Resolve(fn)` | Works (run) | Works (run) |
-| `await ctx.elicit(...)` inside the tool body | Works (run) | Fails (run) with protocol error -32600: Cannot send 'elicitation/create': this transport context has no back-channel for server-initiated requests |
-| An `InputRequiredResult` returned by hand from a handler | Fails with -32603 (SDK docs, not run here) | Works (SDK docs, not run here) |
-
-The client side is simpler: one `elicitation_callback` serves both eras, because the same question arrives either as a direct request or as an entry in `inputRequests`. Lab 4 runs one callback against both.
+This is not the old resolver API: `Elicit`, `Resolve` and `ElicitationResult` are not FastMCP 4 APIs. The older `ctx.elicit()` back-channel is for legacy clients and cannot be used for a modern multi-round-trip request. If an application must serve both eras, implement and test the compatibility path explicitly rather than assuming one decorator transparently handles both.
 
 ### Lab 4: A checkout that asks before spending
 
-You will build a checkout server whose `place_order` tool asks for confirmation only when the order total is over 15 dollars. Then you will watch the exchange two ways: by hand over stdio, where every message and field is visible, and through the SDK's `Client`, which runs the retry loop for you. The prices are made up and nothing is bought. Use the same project as Lab 3, the one where `uv run python` can import `mcp`.
+The example asks for a confirmation only when the total exceeds $15. It does not place an order until the client returns an accepted answer.
 
-**Step 1:** save this as `checkout_server.py`. The resolver `confirm_order` reads the tool's own `skus` argument by name. For a cheap order it returns the answer itself and nothing is asked. For an expensive one it returns `Elicit(...)`, which tells the SDK to ask the user. In the tool, `confirm` is annotated `ElicitationResult[Confirm]`, so the whole outcome is injected and the tool handles all four cases: accepted yes, accepted no, declined and cancelled.
+**Step 1: save this server as `checkout_server.py`.**
 
 ```python
-from typing import Annotated, Literal
-
+from fastmcp import Context, FastMCP
+from fastmcp.exceptions import ToolError
+from mcp.types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult
 from pydantic import BaseModel, Field
 
-from fastmcp import FastMCP
-from fastmcp import (
-    AcceptedElicitation,
-    CancelledElicitation,
-    DeclinedElicitation,
-    Elicit,
-    ElicitationResult,
-    Resolve,
-)
-
 mcp = FastMCP("Checkout", version="0.1.0")
-
 PRICES = {"BK-001": 9.99, "BK-002": 8.99, "BK-003": 10.99}
-LIMIT = 15.00
-Sku = Literal["BK-001", "BK-002", "BK-003"]
 
 
-class Confirm(BaseModel):
+class Confirmation(BaseModel):
     ok: bool = Field(description="Place this order?")
 
 
-async def confirm_order(skus: list[Sku]) -> Confirm | Elicit[Confirm]:
-    """Resolver: only ask when the order is expensive."""
-    total = round(sum(PRICES[s] for s in skus), 2)
-    if total <= LIMIT:
-        return Confirm(ok=True)
-    return Elicit(f"The total is ${total:.2f}. Place the order?", Confirm)
-
-
 @mcp.tool
-async def place_order(
-    skus: list[Sku],
-    confirm: Annotated[ElicitationResult[Confirm], Resolve(confirm_order)],
-) -> str:
-    """Place an order for the given SKUs. Asks the user first when the total is over $15."""
-    match confirm:
-        case AcceptedElicitation(data=Confirm(ok=True)):
-            return f"Order placed for {len(skus)} book(s)."
-        case AcceptedElicitation():
-            return "Order not placed: you chose not to."
-        case DeclinedElicitation():
-            return "Order not placed: the user declined."
-        case CancelledElicitation():
-            return "Order not placed: the user dismissed the question."
+def place_order(skus: list[str], ctx: Context) -> str | InputRequiredResult:
+    """Place an order, asking before spending more than $15."""
+    if any(sku not in PRICES for sku in skus):
+        raise ToolError("Unknown SKU. Choose one of the listed books.")
+    total = round(sum(PRICES[sku] for sku in skus), 2)
+    if total <= 15:
+        return f"Order placed for {len(skus)} book(s)."
+
+    responses = ctx.input_responses or {}
+    answer = responses.get("confirmation")
+    if answer is None:
+        return InputRequiredResult(
+            inputRequests={
+                "confirmation": ElicitRequest(
+                    params=ElicitRequestFormParams(
+                        message=f"The total is ${total:.2f}. Place the order?",
+                        requestedSchema=Confirmation.model_json_schema(),
+                    )
+                )
+            },
+            requestState=str(total),
+        )
+    if not isinstance(answer, ElicitResult):
+        raise ToolError("The confirmation response was missing or invalid.")
+    if answer.action == "accept" and answer.content and answer.content.get("ok") is True:
+        return f"Order placed for {len(skus)} book(s)."
+    if answer.action == "cancel":
+        return "Order not placed: confirmation was cancelled."
+    return "Order not placed: confirmation was declined."
 
 
 if __name__ == "__main__":
     mcp.run()
 ```
 
-**Step 2:** check what the model is shown. Save this as `schema_peek.py` and run `uv run python schema_peek.py`.
+`requestState` is opaque to the client and sealed by FastMCP before it crosses the wire. The tool recomputes the total from its validated arguments on retry; it does not trust the state token as authorization.
+
+**Step 2: let FastMCP's client answer the form.** Save this as `ask_client.py` beside the server and run it with `uv run python ask_client.py`.
 
 ```python
-import json
-
 import anyio
 
 from fastmcp import Client
-
 from checkout_server import mcp
 
 
-async def main() -> None:
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-        print(json.dumps(tools.tools[0].input_schema, indent=2))
-
-
-anyio.run(main)
-```
-
-The schema lists only `skus`, as an array of the three allowed SKUs:
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "skus": {
-      "items": {
-        "enum": [
-          "BK-001",
-          "BK-002",
-          "BK-003"
-        ],
-        "type": "string"
-      },
-      "title": "Skus",
-      "type": "array"
-    }
-  },
-  "required": [
-    "skus"
-  ],
-  "title": "place_orderArguments"
-}
-```
-
-There is no `confirm` field. The model fills in `skus` and nothing else, so it cannot answer the question for the user or skip it. The question belongs to the server and the person.
-
-**Step 3:** talk to the server by hand. This script starts it over stdio and speaks the 2026-07-28 protocol with no SDK client in between, so you see every field. Save it as `ask_wire.py` and run `uv run python ask_wire.py`.
-
-```python
-import json
-import subprocess
-import sys
-
-BASE = {
-    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": {"name": "ask", "version": "0.1"},
-}
-CAN_ASK = {"io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}}}
-CANNOT_ASK = {"io.modelcontextprotocol/clientCapabilities": {}}
-
-server = subprocess.Popen(
-    [sys.executable, "checkout_server.py"],
-    stdin=subprocess.PIPE,
-    stdout=subprocess.PIPE,
-    stderr=subprocess.DEVNULL,
-    text=True,
-    encoding="utf-8",
-)
-next_id = 0
-
-
-def call(label: str, params: dict, caps: dict = CAN_ASK) -> dict:
-    global next_id
-    next_id += 1
-    request = {"jsonrpc": "2.0", "id": next_id, "method": "tools/call", "params": {**params, "_meta": {**BASE, **caps}}}
-    print(f"--- {label} (id {next_id})")
-    server.stdin.write(json.dumps(request) + "\n")
-    server.stdin.flush()
-    reply = json.loads(server.stdout.readline())
-    body = reply.get("error") or {k: v for k, v in reply["result"].items() if k != "_meta"}
-    if "requestState" in body:
-        body["requestState"] = body["requestState"][:20] + "..."  # shortened for display only
-    print(json.dumps(body, indent=2) if "inputRequests" in body else json.dumps(body))
-    return reply
-
-
-cheap = {"name": "place_order", "arguments": {"skus": ["BK-001"]}}
-pricey = {"name": "place_order", "arguments": {"skus": ["BK-001", "BK-003"]}}
-
-call("cheap order: no question needed", cheap)
-call("client that cannot be asked", pricey, CANNOT_ASK)
-first = call("pricey order: the server returns a question", pricey)
-result = first["result"]
-(key,) = result["inputRequests"]
-state = result["requestState"]
-answer = {"action": "accept", "content": {"ok": True}}
-call("retry with the answer", {**pricey, "inputResponses": {key: answer}, "requestState": state})
-call("retry again, user says no", {**pricey, "inputResponses": {key: {"action": "decline"}}, "requestState": state})
-call("retry with a tampered state", {**pricey, "inputResponses": {key: answer}, "requestState": state[:-4] + "AAAA"})
-server.stdin.close()
-server.wait(timeout=10)
-```
-
-Expected output on mcp 2.3.0. The text after `v1.` in `requestState` is different on every run.
-
-```text
---- cheap order: no question needed (id 1)
-{"content": [{"text": "Order placed for 1 book(s).", "type": "text"}], "isError": false, "resultType": "complete", "structuredContent": {"result": "Order placed for 1 book(s)."}}
---- client that cannot be asked (id 2)
-{"code": -32021, "message": "Client did not declare the form elicitation capability required by resolver '__main__:confirm_order'", "data": {"requiredCapabilities": {"elicitation": {"form": {}}}}}
---- pricey order: the server returns a question (id 3)
-{
-  "inputRequests": {
-    "__main__:confirm_order": {
-      "method": "elicitation/create",
-      "params": {
-        "message": "The total is $20.98. Place the order?",
-        "mode": "form",
-        "requestedSchema": {
-          "properties": {
-            "ok": {
-              "description": "Place this order?",
-              "title": "Ok",
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "ok"
-          ],
-          "type": "object"
-        }
-      }
-    }
-  },
-  "requestState": "v1.IeExSNLUN75sdp3qA...",
-  "resultType": "input_required"
-}
---- retry with the answer (id 4)
-{"content": [{"text": "Order placed for 2 book(s).", "type": "text"}], "isError": false, "resultType": "complete", "structuredContent": {"result": "Order placed for 2 book(s)."}}
---- retry again, user says no (id 5)
-{"content": [{"text": "Order not placed: the user declined.", "type": "text"}], "isError": false, "resultType": "complete", "structuredContent": {"result": "Order not placed: the user declined."}}
---- retry with a tampered state (id 6)
-{"code": -32602, "message": "Invalid or expired requestState", "data": {"reason": "invalid_request_state"}}
-```
-
-Read the output against the module:
-
-- **Cheap order.** `resultType` is `complete` and the order is placed. The resolver found the total under the limit and answered for itself, so no question was asked.
-- **A client that cannot be asked.** This request declared `clientCapabilities` as `{}`. The server refused with -32021, the specification's code for a missing client capability, and said in `data` which capability it needed. It does not return a question the client could not show.
-- **Expensive order.** `resultType` is `input_required` and `inputRequests` has one entry. The SDK builds its key from the resolver's module and name, which is `__main__:confirm_order` here because the script runs as the main program. The value is an `elicitation/create` request in form mode, with the message and a schema generated from the `Confirm` model. `requestState` is the sealed token, shortened here for display only.
-- **Retry with the answer.** A new id, the same tool name and arguments, `inputResponses` under the same key, and the state echoed back. The result is `complete`.
-- **Retry, user says no.** The same state is reused with `{"action": "decline"}`. The tool returns a normal result saying the order was not placed. A decline is an answer, not an error. The state also worked a second time, which shows what the module said: sealed state is genuine and bound to this request, but it is not single-use.
-- **Tampered state.** The last four characters were changed. The server answers -32602 `Invalid or expired requestState`, with `data.reason` set to `invalid_request_state`. According to the SDK docs it uses one message for every kind of failure, so the wire never reveals which check failed, and the real reason goes to the server log.
-
-**Step 4:** use the SDK client. `Client` runs the retry loop for you, so the only thing you write is the callback that answers the question. Save this as `ask_client.py` and run `uv run python ask_client.py`.
-
-```python
-import anyio
-
-from fastmcp import Client, MCPError
-from mcp.client import ClientRequestContext
-from mcp.types import ElicitRequestParams, ElicitResult
-
-from checkout_server import mcp
-
-
-async def say_yes(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
-    print("   the server asks:", params.message)
-    return ElicitResult(action="accept", content={"ok": True})
-
-
-async def say_no(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
-    print("   the server asks:", params.message)
-    return ElicitResult(action="decline")
-
-
-async def order(label: str, **client_options) -> None:
-    async with Client(mcp, **client_options) as client:
-        print(f"{label}  [protocol {client.protocol_version}]")
-        try:
-            result = await client.call_tool("place_order", {"skus": ["BK-001", "BK-003"]})
-            print("   result:", result.content[0].text)
-        except MCPError as exc:
-            print("   MCPError:", exc.code, exc.message)
+async def confirm_yes(message, response_type, params, context):
+    print("The server asks:", message)
+    return {"ok": True}
 
 
 async def main() -> None:
-    await order("auto mode, user says yes", elicitation_callback=say_yes)
-    await order("auto mode, user says no", elicitation_callback=say_no)
-    await order("legacy mode, user says yes", mode="legacy", elicitation_callback=say_yes)
-    await order("auto mode, no callback registered")
+    async with Client(mcp, elicitation_handler=confirm_yes) as client:
+        result = await client.call_tool("place_order", {"skus": ["BK-001", "BK-003"]})
+        print(result.content[0].text)
 
 
 anyio.run(main)
@@ -1562,105 +1345,11 @@ anyio.run(main)
 Expected output:
 
 ```text
-auto mode, user says yes  [protocol 2026-07-28]
-   the server asks: The total is $20.98. Place the order?
-   result: Order placed for 2 book(s).
-auto mode, user says no  [protocol 2026-07-28]
-   the server asks: The total is $20.98. Place the order?
-   result: Order not placed: the user declined.
-legacy mode, user says yes  [protocol 2025-11-25]
-   the server asks: The total is $20.98. Place the order?
-   result: Order placed for 2 book(s).
-auto mode, no callback registered  [protocol 2026-07-28]
-   MCPError: -32021 Client did not declare the form elicitation capability required by resolver 'checkout_server:confirm_order'
+The server asks: The total is $20.98. Place the order?
+Order placed for 2 book(s).
 ```
 
-In the first two runs the client found out that the server speaks 2026-07-28, received the input-required result, called your function once, retried with the answer and the echoed state, and returned a plain result. You never saw the retry. The third run forces `mode="legacy"`, which speaks 2025-11-25: the server asked the question directly instead, the same callback answered, and the outcome is identical. That is what "one server for both eras" means in practice. The last run registered no callback, so the client never declared the elicitation capability and the call failed with -32021 before any question was asked. Here the resolver key reads `checkout_server:confirm_order` because the module was imported, not run as the main program.
-
-**Step 5:** break things on purpose. Each result below was observed on this server.
-
-**Experiment 1: replay the state.** Save this as `replay.py`. It gets a question, answers it, and then presents the same state again in two other situations: with different arguments, and to a freshly restarted server.
-
-```python
-import json
-import subprocess
-import sys
-
-BASE = {
-    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": {"name": "exp", "version": "0.1"},
-    "io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}},
-}
-
-
-def start():
-    return subprocess.Popen([sys.executable, "checkout_server.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
-
-
-def call(p, id_, params):
-    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": id_, "method": "tools/call", "params": {**params, "_meta": BASE}}) + "\n")
-    p.stdin.flush()
-    return json.loads(p.stdout.readline())
-
-
-def summary(reply):
-    if "error" in reply:
-        return f"error {reply['error']['code']} {reply['error']['message']}"
-    r = reply["result"]
-    return f"{r['resultType']}: {r['content'][0]['text'] if 'content' in r else '(question)'}"
-
-
-a = start()
-q = call(a, 1, {"name": "place_order", "arguments": {"skus": ["BK-001", "BK-003"]}})["result"]
-(key,) = q["inputRequests"]
-ok = {key: {"action": "accept", "content": {"ok": True}}}
-print("same arguments, same process      ->", summary(call(a, 2, {"name": "place_order", "arguments": {"skus": ["BK-001", "BK-003"]}, "inputResponses": ok, "requestState": q["requestState"]})))
-print("different arguments, same process ->", summary(call(a, 3, {"name": "place_order", "arguments": {"skus": ["BK-002", "BK-003"]}, "inputResponses": ok, "requestState": q["requestState"]})))
-a.stdin.close(); a.wait(timeout=10)
-b = start()
-print("same arguments, restarted server  ->", summary(call(b, 1, {"name": "place_order", "arguments": {"skus": ["BK-001", "BK-003"]}, "inputResponses": ok, "requestState": q["requestState"]})))
-b.stdin.close(); b.wait(timeout=10)
-```
-
-```text
-same arguments, same process      -> complete: Order placed for 2 book(s).
-different arguments, same process -> error -32602 Invalid or expired requestState
-same arguments, restarted server  -> error -32602 Invalid or expired requestState
-```
-
-The state is bound to the original request, so changed arguments are refused. The default key is generated when the server process starts, so after a restart no state from before can be verified, and the client has to start the order again. This is the failure you will actually meet in practice, and it is not an attack. Several server copies behind a load balancer hit the same wall, because each copy has its own key.
-
-**Experiment 2: share a key.** In `checkout_server.py`, add `RequestStateSecurity` to the import list from `fastmcp`, and replace the line that creates the server with these two lines. Then run `replay.py` again.
-
-```text
-KEY = b"lab-only-secret-0123456789-abcdefghijklmnop"  # at least 32 bytes; keep real keys out of source code
-mcp = FastMCP("Checkout", version="0.1.0", request_state_security=RequestStateSecurity(keys=[KEY]))
-```
-
-The third line of output now reads `complete: Order placed for 2 book(s).` while the second still fails. With one shared key, any copy of the server can verify state minted by another, and state survives a restart. Real keys come from a secret store, are at least 32 bytes and never sit in source code. The SDK docs describe how to rotate them without dropping requests in flight: `keys[0]` signs new state and every key in the list verifies, so you list the new key second, then first, then retire the old one. Undo the edit if you want the original behaviour back.
-
-**Experiment 3: the fourth case.** The tool handles accept-yes, accept-no, decline and cancel. So far the lab only produced the first three. In `ask_client.py`, add this function above `order`, and add the `await` line inside `main()` just before the last one.
-
-```python
-async def dismiss(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
-    print("   the server asks:", params.message)
-    return ElicitResult(action="cancel")
-
-
-# inside main(), before the "no callback registered" line:
-await order("auto mode, user dismisses the question", elicitation_callback=dismiss)
-```
-
-The new run prints this:
-
-```text
-auto mode, user dismisses the question  [protocol 2026-07-28]
-   the server asks: The total is $20.98. Place the order?
-   result: Order not placed: the user dismissed the question.
-```
-
-A tool that handles only the yes case would misread the other three. Each answer is a real thing a person does, and each needs a deliberate meaning.
+The handler returns the form response, the client retries with `inputResponses` and `requestState`, and the server resumes the tool. For production, validate the same business rules on every retry and make irreversible actions idempotent so a repeated request cannot double-charge or double-book.
 
 ### Check yourself
 
@@ -1682,9 +1371,9 @@ Answers (cover them while you work):
 1. `cancel`. A decline is an explicit no, so the tool should not simply ask again. A cancel means the user dismissed the question without choosing, so the tool can ask again later.
 1. The server must not send a question the client cannot receive, so the tool cannot ask at all and needs a decision for that case in advance. In the lab the SDK failed the call with -32021 before asking anything.
 1. Sampling (use LLM provider APIs directly) and roots (pass directories or files as tool parameters, resource URIs or server configuration). Elicitation is not deprecated.
-1. `ctx.elicit` is a server-to-client request, and a 2026-07-28 connection has no channel for those, so it fails with -32600. Use a resolver (`Resolve`), which works on both eras.
+1. `ctx.elicit()` is the legacy server-initiated path and modern multi-round-trip clients have no back-channel for it. Return an `InputRequiredResult` containing an `ElicitRequest`; add a separately tested legacy path if the application must support older clients.
 
-Sources: [Multi Round-Trip Requests, spec 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), [Elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), [Roots](https://modelcontextprotocol.io/specification/2026-07-28/client/roots), [Sampling](https://modelcontextprotocol.io/specification/2026-07-28/client/sampling), [Deprecated features](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), [Progress](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/progress), [Cancellation](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation), FastMCP docs: [Elicitation](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/elicitation.md), [Multi-round-trip requests](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/multi-round-trip.md), [Progress](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/progress.md), [Cancellation](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/cancellation.md).
+Sources: [Multi Round-Trip Requests, spec 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr), [Elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation), [Roots](https://modelcontextprotocol.io/specification/2026-07-28/client/roots), [Sampling](https://modelcontextprotocol.io/specification/2026-07-28/client/sampling), [Deprecated features](https://modelcontextprotocol.io/specification/2026-07-28/deprecated), [Progress](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/progress), [Cancellation](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/cancellation), and MCP SDK protocol references: [Elicitation](https://gofastmcp.com/servers/elicitation), [Multi-round-trip requests](https://gofastmcp.com/servers/multi-round-trip).
 
 ## Module 5: Transports: stdio and Streamable HTTP
 
@@ -1827,7 +1516,7 @@ server.wait(timeout=10)
 print("stderr:", server.stderr.read().strip()[:200])
 ```
 
-Run `uv run python noisy_probe.py`. Expected output on mcp 2.3.0:
+Run `uv run python noisy_probe.py`. Expected output on FastMCP 4.2.11 (MCP SDK 2.3.0):
 
 ```text
 stdout line 1: starting up...
@@ -1920,7 +1609,7 @@ legacy = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params"
 send("8. an old-style initialize handshake", legacy, {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
 ```
 
-Expected output on mcp 2.3.0:
+Expected output on FastMCP 4.2.11 (MCP SDK 2.3.0):
 
 ```text
 --- 1. a correct request
@@ -1983,7 +1672,7 @@ async def main() -> None:
     for mode in ("auto", "legacy"):
         async with Client("http://127.0.0.1:8765/mcp", mode=mode) as client:
             print(f"[{mode}] protocol {client.protocol_version}")
-            result = await client.call_tool("count_to", {"n": 2}, progress_callback=show)
+            result = await client.call_tool("count_to", {"n": 2}, progress_handler=show)
             print("   result:", result.content[0].text)
 
 
@@ -2029,7 +1718,7 @@ Answers (cover them while you work):
 1. Any two of: the `Mcp-Session-Id` session, the standalone GET stream for server messages, DELETE to end a session, resumable streams with `Last-Event-ID`, and server-initiated requests on a stream.
 1. stdio for a local tool for one person, with no deployment or network. Streamable HTTP when the server is shared, remote, or acts for several users.
 
-Sources: [Transports overview, spec 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [FastMCP: Running your server](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/index.md).
+Sources: [Transports overview, spec 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports), [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), [MCP SDK protocol reference: Running your server](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/index.md).
 
 ## Module 6: Using MCP today: Claude Desktop, Claude Code and connectors
 
@@ -2271,7 +1960,7 @@ Answers (cover them while you work):
 1. It warns above 10,000 tokens and, past its limit, saves the result to a file and puts a pointer in the conversation. The author should paginate or summarize instead of returning everything.
 1. An unpinned launch fetches whatever is newest each time, including a compromised release. A pin means you choose when to update, and you can update promptly when a security fix is published.
 
-Sources: [Connect to local MCP servers, modelcontextprotocol.io](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers.md), [Connect to remote MCP servers](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-remote-servers.md), [Claude Code: Connect to tools via MCP](https://code.claude.com/docs/en/mcp), [FastMCP: Connect to a real host](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/get-started/real-host.md). Commands in Steps 3, 4 and 7 were run on Claude Code 2.1.341.
+Sources: [Connect to local MCP servers, modelcontextprotocol.io](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-local-servers.md), [Connect to remote MCP servers](https://modelcontextprotocol.io/docs/2026-07-28/develop/connect-remote-servers.md), [Claude Code: Connect to tools via MCP](https://code.claude.com/docs/en/mcp), [MCP SDK protocol reference: Connect to a real host](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/get-started/real-host.md). Commands in Steps 3, 4 and 7 were run on Claude Code 2.1.341.
 
 ## Module 7: Build a real Python server
 
@@ -2302,21 +1991,21 @@ By the end of this module you can:
 
 A few details are worth stating plainly because they are easy to get wrong:
 
-- The `Context` is how you reach the lifespan's object: `ctx.request_context.lifespan_context`. Writing `Context[AppContext]` as the type tells your editor what that object is. A bare `Context` still works, but the editor then sees a plain dictionary.
+- `Context` is how you reach the lifespan's object: `ctx.lifespan_context`. FastMCP 4's `Context` is not generic, so the small `database()` helper casts the yielded object to the application's `AppContext` type.
 - MCP's own logging feature, where a server sends log messages to the client, is deprecated in 2026-07-28 and not replaced. Use the standard `logging` module, and remember that the model never sees log lines. If the model should read something, return it.
 - Tools that are plain `def` functions run in worker threads, and `async def` tools run on the event loop. Anything shared between requests has to survive that. The lab shows a real example.
 - Values from the model are untrusted input, exactly like values from a web form. The lab's search tool passes them to SQL as parameters and never glues them into a query string.
 
 ### Lab 7: A notebook server with tests
 
-You will build a server called Notebook that saves short notes in a SQLite database. It has four tools, a resource, a prompt and six tests. Everything below was run on mcp 2.3.0 with Python 3.13 and uv.
+You will build a server called Notebook that saves short notes in a SQLite database. It has four tools, a resource, a prompt and six tests. Everything below was run on FastMCP 4.2.11 (MCP SDK 2.3.0) with Python 3.13 and uv.
 
 **Step 1: create the project.** Run these in a terminal, in a folder where you keep projects:
 
 ```bash
 uv init notebook
 cd notebook
-uv add "mcp==2.3.0"
+uv add "fastmcp==4.2.11"
 uv add --dev pytest
 ```
 
@@ -2331,13 +2020,14 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, cast
 
 from pydantic import BaseModel, Field
 
 from fastmcp import FastMCP
 from fastmcp import Context
-from fastmcp.exceptions import ResourceNotFoundError, ToolError
+from fastmcp.exceptions import NotFoundError, ToolError
+from mcp.types import ToolAnnotations
 
 logger = logging.getLogger(__name__)
 
@@ -2363,7 +2053,13 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 
 
 mcp = FastMCP("Notebook", version="0.1.0", lifespan=app_lifespan)
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+ADDITIVE = ToolAnnotations(destructive_hint=False, open_world_hint=False)
+DESTRUCTIVE = ToolAnnotations(destructive_hint=True, open_world_hint=False)
 
+
+def database(ctx: Context) -> sqlite3.Connection:
+    return cast(AppContext, ctx.lifespan_context).db
 
 
 class Note(BaseModel):
@@ -2376,14 +2072,14 @@ def to_note(row: sqlite3.Row) -> Note:
     return Note(id=row["id"], text=row["text"], tags=[t for t in row["tags"].split(",") if t])
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDITIVE)
 def add_note(
     text: Annotated[str, Field(min_length=1, max_length=500, description="The note itself.")],
-    ctx: Context[AppContext],
+    ctx: Context,
     tags: Annotated[list[str] | None, Field(description="Optional short labels, for example ['work'].")] = None,
 ) -> Note:
     """Save a new note and return it with its id."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     cursor = db.execute("INSERT INTO notes (text, tags) VALUES (?, ?)", (text, ",".join(tags or [])))
     db.commit()
     logger.info("added note %s", cursor.lastrowid)
@@ -2391,10 +2087,10 @@ def add_note(
     return to_note(row)
 
 
-@mcp.tool
-def search_notes(query: str, ctx: Context[AppContext], limit: Annotated[int, Field(ge=1, le=50)] = 10) -> list[Note]:
+@mcp.tool(annotations=READ_ONLY)
+def search_notes(query: str, ctx: Context, limit: Annotated[int, Field(ge=1, le=50)] = 10) -> list[Note]:
     """Find notes whose text or tags contain the query. Returns at most `limit` notes, newest first."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     pattern = f"%{query}%"
     # Always pass values as parameters (the ? marks). Never build SQL by gluing strings together.
     rows = db.execute(
@@ -2403,10 +2099,10 @@ def search_notes(query: str, ctx: Context[AppContext], limit: Annotated[int, Fie
     return [to_note(r) for r in rows]
 
 
-@mcp.tool
-def delete_note(note_id: int, ctx: Context[AppContext]) -> str:
+@mcp.tool(annotations=DESTRUCTIVE)
+def delete_note(note_id: int, ctx: Context) -> str:
     """Permanently delete one note by id."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     cursor = db.execute("DELETE FROM notes WHERE id = ?", (note_id,))
     db.commit()
     if cursor.rowcount == 0:
@@ -2415,10 +2111,10 @@ def delete_note(note_id: int, ctx: Context[AppContext]) -> str:
     return f"Deleted note {note_id}."
 
 
-@mcp.tool
-async def export_notes(ctx: Context[AppContext]) -> str:
+@mcp.tool(annotations=READ_ONLY)
+async def export_notes(ctx: Context) -> str:
     """Export every note as a Markdown list, reporting progress as it goes."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     rows = db.execute("SELECT * FROM notes ORDER BY id").fetchall()
     lines = []
     for done, row in enumerate(rows, start=1):
@@ -2428,14 +2124,14 @@ async def export_notes(ctx: Context[AppContext]) -> str:
     return "\n".join(lines) or "(no notes yet)"
 
 
-@mcp.resource("notes://{note_id}", )
-def read_note(note_id: int, ctx: Context[AppContext]) -> Note:
+@mcp.resource("notes://{note_id}", mime_type="application/json")
+def read_note(note_id: int, ctx: Context) -> str:
     """One note, by id."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     row = db.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
     if row is None:
-        raise ResourceNotFoundError(f"No note with id {note_id}.")
-    return to_note(row)
+        raise NotFoundError(f"No note with id {note_id}.")
+    return to_note(row).model_dump_json()
 
 
 @mcp.prompt
@@ -2448,7 +2144,7 @@ if __name__ == "__main__":
     mcp.run()
 ```
 
-Read it in this order. The lifespan opens one connection before the first request and closes it in a `finally`, so a crash or a Ctrl+C still closes it. The path comes from the `NOTEBOOK_DB` environment variable and defaults to `:memory:`, a throwaway database, which is what makes tests start clean. `AppContext` is the one object the lifespan hands to everything else. Each tool takes `ctx: Context[AppContext]` and reads the connection from it. The `Field(...)` constraints become part of each tool's schema, so the model is told that `text` is 1 to 500 characters and `limit` is 1 to 50. `delete_note` raises `ToolError` with a message that tells the model what to do next, which is the difference between a dead end and a retry. `export_notes` is `async` because it reports progress, and `add_note` marks itself additive while `delete_note` marks itself destructive, so a host can ask for confirmation in the right place. Notice what is missing: no `print`, no secrets, and no SQL built from strings.
+Read it in this order. The lifespan opens one connection before the first request and closes it in a `finally`, so a crash or a Ctrl+C still closes it. The path comes from the `NOTEBOOK_DB` environment variable and defaults to `:memory:`, a throwaway database, which is what makes tests start clean. `AppContext` is the one object the lifespan hands to everything else. Each tool takes FastMCP's injected `Context`; `database()` casts its lifespan value once to the application's context type before returning the connection. The `Field(...)` constraints become part of each tool's schema, so the model is told that `text` is 1 to 500 characters and `limit` is 1 to 50. `delete_note` raises `ToolError` with a message that tells the model what to do next, which is the difference between a dead end and a retry. `export_notes` is `async` because it reports progress, and `add_note` marks itself additive while `delete_note` marks itself destructive, so a host can ask for confirmation in the right place. Notice what is missing: no `print`, no secrets, and no SQL built from strings.
 
 **Step 3: write the tests.** Save this as `test_server.py`:
 
@@ -2467,7 +2163,7 @@ def anyio_backend():
 
 @pytest.fixture
 async def client():
-    async with Client(mcp, raise_exceptions=True) as c:
+    async with Client(mcp) as c:
         yield c
 
 
@@ -2493,7 +2189,7 @@ async def test_search_treats_the_query_as_data_not_sql(client: Client):
 
 @pytest.mark.anyio
 async def test_deleting_a_missing_note_is_a_readable_tool_error(client: Client):
-    result = await client.call_tool("delete_note", {"note_id": 99})
+    result = await client.call_tool("delete_note", {"note_id": 99}, raise_on_error=False)
 
     assert result.is_error
     assert "No note with id 99" in result.content[0].text
@@ -2508,14 +2204,14 @@ async def test_export_reports_progress_in_order(client: Client):
     async def record(progress: float, total: float | None, message: str | None) -> None:
         seen.append(progress)
 
-    await client.call_tool("export_notes", {}, progress_callback=record)
+    await client.call_tool("export_notes", {}, progress_handler=record)
 
     assert seen == [1, 2, 3]
 
 
 @pytest.mark.anyio
 async def test_the_model_never_sees_the_context_parameter(client: Client):
-    tools = {t.name: t for t in (await client.list_tools()).tools}
+    tools = {t.name: t for t in await client.list_tools()}
 
     assert set(tools["add_note"].input_schema["properties"]) == {"text", "tags"}
     assert tools["search_notes"].annotations.read_only_hint is True
@@ -2536,7 +2232,7 @@ Run them with `uv run pytest -q`. Expected output:
 6 passed in 1.08s
 ```
 
-The time will differ. Each test gets a fresh in-memory connection, so the lifespan runs again and each starts with an empty database. `raise_exceptions=True` makes an unexpected crash outside a tool show up in the test as the real error instead of a sanitized message. A tool that raises, such as `delete_note` on a missing id, still comes back as a normal result with `is_error` set, which is exactly what the third test checks.
+The time will differ. Each test gets a fresh in-memory connection, so the lifespan runs again and each starts with an empty database. `Client` has no `raise_exceptions` option. By default `call_tool` raises on a tool error; this test passes `raise_on_error=False` so it can assert on the returned `CallToolResult`. Errors outside the tool result still propagate as exceptions.
 
 **Step 4: check that notes outlive the server.** Save this as `persist_check.py` and run `uv run python persist_check.py`. It points the server at a real file, saves a note, closes the connection, opens a new one and searches.
 
@@ -2633,21 +2329,21 @@ Plain `def` tools run in worker threads, so the thread that opened the connectio
 1. Why does the lab pass `?` parameters to SQLite instead of building the query with an f-string?
 1. Where do your `logger.info` lines go on a stdio server, and who can see them?
 1. Why did five tests fail when `check_same_thread=False` was removed?
-1. What does `raise_exceptions=True` change in a test, and what does it not change?
+1. What does `raise_on_error=False` change for one tool call, and what errors still propagate?
 1. Why does `claude mcp add --env NOTEBOOK_DB=... notebook -- ...` fail, and how do you fix it?
 
 Answers (cover them while you work):
 
 1. Once, around the whole life of the server. Code before the `yield` is startup, such as opening a connection, and a `finally` after it is shutdown. It does not run per request.
-1. The SDK injects it because of its type, so it is a contract between you and the SDK and not an argument the model supplies. The lifespan's object is `ctx.request_context.lifespan_context`, so the connection is `ctx.request_context.lifespan_context.db`.
+1. FastMCP injects it because of its type, so it is a contract between you and FastMCP and not an argument the model supplies. The lifespan's object is `ctx.lifespan_context`; the `database()` helper casts it to `AppContext` and returns its connection.
 1. A `ToolError` message is returned to the model, so it can understand the problem and retry. Any other exception is reported to the model only generically, and the details stay in your logs.
 1. The model's text can contain SQL. With parameters the value is always treated as data, so `' OR 1=1 --` is just an unusual search string. Built into the query it becomes part of the SQL and returns every note.
 1. To stderr. The person or system operating the server sees them, for example in the terminal or in the host's log files. The model never sees them, and they cannot corrupt the protocol stream on stdout.
 1. Plain `def` tools run in worker threads, and a SQLite connection refuses to be used from a thread other than the one that created it unless `check_same_thread=False` is set.
-1. It makes a failure outside a tool body show up in the test as the real exception instead of a sanitized message. It does not change a tool's own errors, which are always returned as a result with `is_error` set.
+1. It returns a tool failure as a `CallToolResult` with `is_error=True` instead of raising `ToolError`. Errors outside the tool result still propagate as exceptions.
 1. `--env` takes several values, so it reads the server name as another `KEY=value`. Put another option such as `--transport stdio` between the `--env` values and the name.
 
-Sources: [FastMCP: Testing](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/get-started/testing.md), [The Context](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/context.md), [Lifespan](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/lifespan.md), [Logging](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/logging.md), [Claude Code: Connect to tools via MCP](https://code.claude.com/docs/en/mcp), [MCP specification: deprecated features](https://modelcontextprotocol.io/specification/2026-07-28/deprecated). All code in this module was run on mcp 2.3.0.
+Sources: [MCP SDK protocol reference: Testing](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/get-started/testing.md), [The Context](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/context.md), [Lifespan](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/lifespan.md), [Logging](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/handlers/logging.md), [Claude Code: Connect to tools via MCP](https://code.claude.com/docs/en/mcp), [MCP specification: deprecated features](https://modelcontextprotocol.io/specification/2026-07-28/deprecated). All code in this module was run on FastMCP 4.2.11 (MCP SDK 2.3.0).
 
 ## Module 8: Build a client and an agent loop
 
@@ -2746,7 +2442,7 @@ The Anthropic FastMCP also ships helpers in `anthropic.lib.tools.mcp` (`async_mc
 
 ### Lab 8: Your own agent host
 
-You will build a host on top of the Notebook server from Lab 7. It has four testable layers: the loop, a scripted stand-in for the model, a mock of the real HTTP API, and a real run that needs your own API key. Everything except the last was run on mcp 2.3.0 with anthropic 2.19.0.
+You will build a host on top of the Notebook server from Lab 7. It has four testable layers: the loop, a scripted stand-in for the model, a mock of the real HTTP API, and a real run that needs your own API key. Everything except the last was run on FastMCP 4.2.11 (MCP SDK 2.3.0) with anthropic 2.19.0.
 
 **Step 1: add the Anthropic SDK.** In your `notebook` project folder from Lab 7:
 
@@ -2754,7 +2450,7 @@ You will build a host on top of the Notebook server from Lab 7. It has four test
 uv add anthropic
 ```
 
-uv keeps `fastmcp==3.x` and adds `anthropic`. Both packages pull in an HTTP library. As of these versions both use `httpx2`, the successor to `httpx` that the MCP SDK's docs mention, and that is why the mock in Step 4 imports `httpx2`.
+uv keeps `fastmcp==4.2.11` and adds `anthropic`. Both packages pull in an HTTP library. As of these versions both use `httpx2`, the successor to `httpx` that the MCP SDK's docs mention, and that is why the mock in Step 4 imports `httpx2`.
 
 **Step 2: write the loop.** Save this as `agent.py` next to `server.py`:
 
@@ -2804,7 +2500,7 @@ def anthropic_ask(**client_options: Any) -> Ask:
 
 
 async def run_agent(client: Client, ask: Ask, prompt: str, approve: Approve) -> str:
-    listed = (await client.list_tools()).tools
+    listed = await client.list_tools()
     by_name = {t.name: t for t in listed}
     api_tools = [to_api_tool(t) for t in listed]
     messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
@@ -2826,7 +2522,7 @@ async def run_agent(client: Client, ask: Ask, prompt: str, approve: Approve) -> 
             elif tool.annotations and tool.annotations.destructive_hint and not await approve(tool, block.input):
                 outcome, is_error = "The user declined to run this tool.", True
             else:
-                result = await client.call_tool(block.name, block.input)
+                result = await client.call_tool(block.name, block.input, raise_on_error=False)
                 outcome, is_error = result_text(result), bool(result.is_error)
             results.append({"type": "tool_result", "tool_use_id": block.id, "content": outcome, "is_error": is_error})
         messages.append({"role": "user", "content": results})
@@ -3019,7 +2715,7 @@ Answers (cover them while you work):
 1. It reaches only public `https://` servers, so no local stdio servers. It supports only tool calls, not resources or prompts. You give it an OAuth token yourself and handle refreshing, and you have less control over each call.
 1. A stdio server gets only a small allow-list of your environment variables, not the whole environment. The database path therefore has to be passed explicitly.
 
-Sources: [FastMCP: The Client](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/index.md), [Client transports](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/transports.md), [Client callbacks](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/callbacks.md), [Anthropic: MCP connector](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector). The loop, the scripted run and the mocked-HTTP run were executed on mcp 2.3.0 with anthropic 2.19.0; the real-model run and the connector example were not.
+Sources: [MCP SDK protocol reference: The Client](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/index.md), [Client transports](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/transports.md), [Client callbacks](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/callbacks.md), [Anthropic: MCP connector](https://platform.claude.com/docs/en/agents-and-tools/mcp-connector). The loop, the scripted run and the mocked-HTTP run were executed on FastMCP 4.2.11 (MCP SDK 2.3.0) with anthropic 2.19.0; the real-model run and the connector example were not.
 
 ## Module 9: Remote servers and authorization
 
@@ -3109,30 +2805,27 @@ Authorization is only one of the things that change when the address is no longe
 
 | Item | What goes wrong | The fix |
 | --- | --- | --- |
-| Host allowlist | The default only accepts requests addressed to localhost, so a deployed server answers every request with `421 Invalid Host header`. The reason appears only in the server's own log | Pass `transport_security=TransportSecuritySettings(allowed_hosts=[...], allowed_origins=[...])` when you build the app |
+| Host allowlist | Host/origin protection rejects an untrusted Host or Origin before it reaches the MCP handler | Configure FastMCP's HTTP app with `host_origin_protection=True`, `allowed_hosts=[...]` and `allowed_origins=[...]` |
 | TLS ends at a proxy | The server thinks it is on plain HTTP and issues redirects to `http://`, which the Python client refuses to follow | Run uvicorn with `--proxy-headers` and `--forwarded-allow-ips` set to the proxy address |
 | More than one worker | On 2026-07-28 nothing is held between requests, so any worker can serve any request. Legacy clients (2025-11-25 and earlier) use sessions held in one worker's memory and need sticky routing | Nothing for modern clients. Sticky sessions, or `stateless_http=True`, for legacy ones |
 | Multi-round-trip tools across workers | The default `requestState` key is random per process, so a retry that reaches a different worker fails with `-32602` "Invalid or expired requestState" | Give every instance the same keys in `RequestStateSecurity(keys=[...])`, and the same server name or an explicit shared audience |
 | Change notifications across replicas | A notification published on one replica does not reach a stream held by another | One shared `SubscriptionBus`. The SDK ships only an in-process one, so across processes you write one over Redis or similar |
 
-The SDK deliberately has no `workers=` setting, no health route and no production settings object, because those belong to the ASGI server you deploy it with.
+FastMCP deliberately leaves worker count and health routes to the ASGI server you deploy it with.
 
 ### Lab 9: Protect a server, attack it, then watch a real sign-in
 
-Part A builds a resource server with a token verifier and attacks it with raw requests. Part B runs the SDK's own demo authorization server and shows the real flow with a script standing in for the browser. Everything was run on mcp 2.3.0 with Python 3.13.
+Part A builds a FastMCP resource server with a token verifier and attacks it with raw requests. Part B demonstrates the protocol-level authorization flow. The FastMCP code in this lab was checked against FastMCP 4.2.11.
 
 **Step 1: write the protected server.** Save this as `secure_notes.py` in your `notebook` project folder from Lab 7. It reuses that project's environment, so there is nothing new to install. The tokens in the table stand in for what a real authorization server would have issued.
 
 ```python
 import time
 
-from pydantic import AnyHttpUrl
-
 from fastmcp import FastMCP
-from fastmcp.auth.middleware.auth_context import get_access_token
-from fastmcp.auth.provider import AccessToken, TokenVerifier
-from fastmcp.auth.settings import AuthSettings
 from fastmcp.exceptions import ToolError
+from fastmcp.server.auth import AccessToken, TokenVerifier
+from fastmcp.server.dependencies import get_access_token
 
 RESOURCE = "http://127.0.0.1:8000/mcp"
 
@@ -3147,25 +2840,21 @@ KNOWN_TOKENS = {
 
 
 class StaticTokenVerifier(TokenVerifier):
+    def __init__(self) -> None:
+        super().__init__(required_scopes=["notes:read"])
+
     async def verify_token(self, token: str) -> AccessToken | None:
         found = KNOWN_TOKENS.get(token)
         if found is None:
             return None
         if found.expires_at is not None and found.expires_at < time.time():
             return None
+        if found.resource != RESOURCE:
+            return None
         return found
 
 
-mcp = FastMCP(
-    "SecureNotes",
-    token_verifier=StaticTokenVerifier(),
-    auth=AuthSettings(
-        issuer_url=AnyHttpUrl("https://auth.example.com"),
-        resource_server_url=AnyHttpUrl(RESOURCE),
-        required_scopes=["notes:read"],
-        validate_token_resource=True,
-    ),
-)
+mcp = FastMCP("SecureNotes", auth=StaticTokenVerifier())
 
 NOTES = ["Buy milk", "Ship the release"]
 
@@ -3204,7 +2893,7 @@ if __name__ == "__main__":
     mcp.run(transport="http")
 ```
 
-Three settings do the work. `token_verifier` is the whole integration: one async method that takes the raw token and returns an `AccessToken` or `None`. `AuthSettings` names the authorization server you trust (`issuer_url`), the exact public address of this endpoint (`resource_server_url`), and the permission every token must carry (`required_scopes`). `validate_token_resource=True` makes the server reject any token whose `resource` is not that address. Inside a tool, `get_access_token()` returns whatever your verifier built for the current request, which is how `whoami` knows the caller. The `NOTES` list is shared by every caller, which is fine for a lab and wrong for a real multi-user server, where you would key data by `token.subject`.
+The custom `TokenVerifier` is the integration point: it accepts a raw bearer token and returns an `AccessToken` or `None`. Its `required_scopes` apply to every request, and `verify_token` explicitly rejects tokens whose `resource` is not this server's URL. FastMCP 4 does not have the old `AuthSettings`/`validate_token_resource` API; a real OAuth-backed deployment should use a provider that validates the token's audience/resource claim. Inside a tool, `get_access_token()` returns the verified token for the current request, which is how `whoami` knows the caller. The `NOTES` list is shared by every caller, which is fine for a lab and wrong for a real multi-user server, where you would key data by `token.subject`.
 
 **Step 2: start it.** In one terminal, from the project folder: `uv run python secure_notes.py`. Leave it running. It serves `http://127.0.0.1:8000/mcp`.
 
@@ -3302,20 +2991,19 @@ HTTP 421 Invalid Host header
 
 Read the output against the module:
 
-- Step 1 is the discovery trigger. The `resource_metadata` address in the header is exactly where step 2 fetched its document, and that document names the authorization server a client should go to. You wrote none of it. The SDK built it from `AuthSettings`.
+- Step 1 is the discovery trigger. The `resource_metadata` address in the header is exactly where step 2 fetched its document, and that document names the authorization server a client should go to. You wrote none of it. The MCP SDK demo server generated it from its auth settings; that demo is separate from the FastMCP `TokenVerifier` used in Part A.
 - Steps 3 to 5 return the same answer for three different problems: unknown token, expired token, and a valid token for the wrong server. A client learns only that its token was not accepted.
 - Step 5 is the important one. That token is real and unexpired, and it carries the right permission. It was refused only because it was issued for another address. This is audience validation working.
 - Step 6 shows the token placed in the URL being ignored, so the request counts as having no token at all.
 - Step 8 shows that the Host check runs even for a valid token. Remember it for the deployment section.
 
-**Step 4: use it with the real client.** Save this as `client_auth.py` and run it with the server still up. The client reaches the server through an `httpx2.AsyncClient` that carries the header, because the Streamable HTTP transport has no `headers=` setting of its own.
+**Step 4: use it with the real client.** Save this as `client_auth.py` and run it with the server still up. FastMCP's `StreamableHttpTransport` accepts request headers directly, so the bearer token stays in the `Authorization` header.
 
 ```python
 import anyio
-import httpx2
 
 from fastmcp import Client
-from mcp.client.streamable_http import streamable_http_client
+from fastmcp.client.transports import StreamableHttpTransport
 
 URL = "http://127.0.0.1:8000/mcp"
 
@@ -3330,26 +3018,29 @@ def leaves(error: BaseException):
 
 async def run(label: str, token: str) -> None:
     print(f"--- {label}")
-    async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=httpx2.Timeout(30.0, read=300.0)) as http:
-        async with Client(streamable_http_client(URL, http_client=http)) as client:
-            print("protocol:", client.protocol_version)
-            who = await client.call_tool("whoami", {})
-            print("whoami ->", who.content[0].text)
-            added = await client.call_tool("add_note", {"text": "written over HTTP"})
-            print("add_note -> is_error:", added.is_error, "|", added.content[0].text)
+    transport = StreamableHttpTransport(
+        URL,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    async with Client(transport) as client:
+        print("protocol:", client.protocol_version)
+        who = await client.call_tool("whoami", {})
+        print("whoami ->", who.content[0].text)
+        added = await client.call_tool("add_note", {"text": "written over HTTP"}, raise_on_error=False)
+        print("add_note -> is_error:", added.is_error, "|", added.content[0].text)
 
 
 async def main() -> None:
     await run("read-only token", "read-token")
     await run("read and write token", "write-token")
     print("--- no token at all")
-    async with httpx2.AsyncClient() as http:
-        try:
-            async with Client(streamable_http_client(URL, http_client=http)) as client:
-                await client.list_tools()
-        except BaseException as error:
-            for leaf in leaves(error):
-                print(type(leaf).__name__, "->", leaf)
+    try:
+        async with Client(StreamableHttpTransport(URL)) as client:
+            await client.list_tools()
+    except BaseException as error:
+        for leaf in leaves(error):
+            print(type(leaf).__name__, "->", leaf)
+
 
 anyio.run(main)
 ```
@@ -3369,7 +3060,7 @@ MCPError -> Server returned an error response
 
 The note number depends on how many times you have run the script since the server started. Two different layers are visible. The read-only token passed the door (authentication) but was refused one tool (authorization), and the refusal came back as a readable tool error the model could act on. The last case shows how little a client reports when the door itself refuses it. Without an OAuth provider attached, a `401` reaches you as an `MCPError` with a generic message, and when you use `async with` it arrives wrapped in an exception group, which is why the script unwraps it. If a client fails like this, repeat the request with plain HTTP, as in `probe_auth.py`, to see the real status code.
 
-**Step 5: Experiment 1, switch audience validation off.** Stop the server, change `validate_token_resource=True` to `False` in `secure_notes.py`, start it again and rerun `probe_auth.py`. Step 5 now prints this instead of a refusal:
+**Step 5: Experiment 1, switch audience validation off.** Stop the server and remove the `if found.resource != RESOURCE: return None` check from `verify_token` in `secure_notes.py`. Restart it and rerun `probe_auth.py`. Step 5 now prints this instead of a refusal:
 
 ```text
 --- 5. a real token, issued for a different server
@@ -3377,13 +3068,12 @@ HTTP 200
 tools: ['list_notes', 'add_note', 'whoami']
 ```
 
-That is the vulnerability the spec calls out. The server accepted a token meant for `https://other.example.com/mcp`, so anyone who can obtain a token for any service that shares this authorization server could use it here. Change the setting back. The SDK's documentation notes that leaving this setting unset currently behaves like `False` with a deprecation warning, and that a future major version makes `True` the default for resource servers, so set it explicitly. Use it when your authorization server binds tokens to the `resource` the client requested. If it uses its own audience names, such as an Auth0 API identifier, check the `aud` claim inside your verifier and return `None` for tokens that are not for you.
+That is the audience-confusion vulnerability the spec warns about. The server accepted a token meant for `https://other.example.com/mcp`. Restore the check. In production, validate the audience/resource claim using your OAuth provider's supported verifier rather than relying on static test tokens.
 
-**Step 6: Experiment 2, the Host allowlist.** Stop `secure_notes.py` first. Save this as `deployed_notes.py`. It is the SDK's deployment example, with no authorization so that you can see the Host check alone.
+**Step 6: Experiment 2, the Host allowlist.** Stop `secure_notes.py` first. Save this as `deployed_notes.py`. This FastMCP deployment example has no authorization so that you can see the Host check alone.
 
 ```python
 from fastmcp import FastMCP
-from fastmcp.transport_security import TransportSecuritySettings
 
 mcp = FastMCP("Notes")
 
@@ -3394,11 +3084,11 @@ def add_note(text: str) -> str:
     return f"Saved: {text}"
 
 
-security = TransportSecuritySettings(
+app = mcp.http_app(
+    host_origin_protection=True,
     allowed_hosts=["mcp.example.com", "mcp.example.com:*"],
     allowed_origins=["https://app.example.com"],
 )
-app = mcp.streamable_http_app(transport_security=security)
 ```
 
 Save this as `host_probe.py`. Start the app with `uv run uvicorn deployed_notes:app --port 8002` and run the probe in a second terminal.
@@ -3443,7 +3133,7 @@ PYTHONPATH=/full/path/to/python-sdk/examples/servers/simple-auth uv run python -
 PYTHONPATH=/full/path/to/python-sdk/examples/servers/simple-auth uv run python -c "from mcp_simple_auth.server import main; main()" --port=8001 --auth-server=http://localhost:9000 --transport=streamable-http
 ```
 
-I ran the demo from the repository's main branch against mcp 2.3.0 and it worked, but the repository can move ahead of the released package, so if it fails for you, check that first. With both running, look at what they publish:
+I ran the demo from the repository's main branch against FastMCP 4.2.11 (MCP SDK 2.3.0) and it worked, but the repository can move ahead of the released package, so if it fails for you, check that first. With both running, look at what they publish:
 
 ```bash
 curl http://localhost:8001/.well-known/oauth-protected-resource/mcp
@@ -3452,7 +3142,7 @@ curl http://localhost:9000/.well-known/oauth-authorization-server
 
 In PowerShell, type `curl.exe` instead of `curl`. Plain `curl` there is an alias for `Invoke-WebRequest`, which shows the reply differently and does not take curl's options. The Claude Code documentation gives the same advice.
 
-The first returns the resource server's address, `authorization_servers` and `scopes_supported`. The second returns the authorization server's metadata, including its `authorization_endpoint`, `token_endpoint`, a `registration_endpoint`, and `code_challenge_methods_supported` of `["S256"]`. It has no `client_id_metadata_document_supported`, so a client must fall back to Dynamic Client Registration. Now save this as `oauth_dance.py`. It uses the SDK's real `OAuthClientProvider`. The only fake part is `fake_browser`, which does by script what a person would do: open the address, sign in with the demo credentials, and follow the redirect back.
+The first returns the resource server's address, `authorization_servers` and `scopes_supported`. The second returns the authorization server's metadata, including its `authorization_endpoint`, `token_endpoint`, a `registration_endpoint`, and `code_challenge_methods_supported` of `["S256"]`. It has no `client_id_metadata_document_supported`, so a client must fall back to Dynamic Client Registration. This next demonstration is intentionally protocol-level, not a FastMCP implementation: it runs the MCP SDK's demo servers and uses its real `OAuthClientProvider` to show the complete OAuth exchange. The only fake part is `fake_browser`, which does by script what a person would do: open the address, sign in with the demo credentials, and follow the redirect back.
 
 ```text
 """Run the full OAuth flow against the SDK's demo servers, with a script standing in for the browser."""
@@ -3540,7 +3230,7 @@ async def main() -> None:
     async with httpx2.AsyncClient(auth=oauth, timeout=httpx2.Timeout(30.0, read=300.0), event_hooks=hooks) as http:
         async with Client(streamable_http_client(SERVER, http_client=http)) as client:
             print("\nconnected, protocol", client.protocol_version)
-            print("tools:", [t.name for t in (await client.list_tools()).tools])
+            print("tools:", [t.name for t in await client.list_tools()])
             result = await client.call_tool("get_time", {})
             print("get_time keys:", sorted(result.structured_content))
     token = storage.tokens
@@ -3635,9 +3325,9 @@ Answers (cover them while you work):
 1. A valid, unexpired token with the right permission was still refused because it was issued for a different server. Experiment 1 turned off audience validation, and the same token was then accepted.
 1. Accepting tokens meant for other services, or forwarding them, lets an attacker reuse a token across services, breaks the upstream's own controls and audit trail, and creates a confused deputy. A server that calls an upstream API should act as that API's client and use a separate token issued for it.
 1. `state` ties the redirect to a request this client started, which stops forged redirects. `iss` identifies which authorization server answered, which stops mix-up attacks. The client raised `OAuthFlowError` for both and did not send the code anywhere.
-1. The default allowlist accepts only localhost addresses, so a request for your real hostname is refused with `421 Invalid Host header`. Pass `transport_security=TransportSecuritySettings(allowed_hosts=[...], allowed_origins=[...])`. For multi-round-trip tools, every instance needs the same `RequestStateSecurity` keys and the same server name, or an explicit shared audience.
+1. The default allowlist accepts only localhost addresses, so a request for your real hostname is refused with `421 Invalid Host header`. Configure the FastMCP HTTP app with `mcp.http_app(host_origin_protection=True, allowed_hosts=[...], allowed_origins=[...])`. For multi-round-trip tools, every instance needs the same `RequestStateSecurity` keys and the same server name, or an explicit shared audience.
 
-Sources: [MCP specification: Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), [Authorization server discovery](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery), [Client registration](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration), [Authorization security considerations](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations), [Security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices), [FastMCP: Authorization](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/authorization.md), [OAuth clients](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/oauth-clients.md), [Deploy and scale](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/deploy.md). All code in this module was run on mcp 2.3.0 except the registration and grant types listed above.
+Sources: [MCP specification: Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), [Authorization server discovery](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery), [Client registration](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration), [Authorization security considerations](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations), [Security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices), [MCP SDK protocol reference: Authorization](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/authorization.md), [OAuth clients](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/client/oauth-clients.md), [Deploy and scale](https://github.com/modelcontextprotocol/python-sdk/blob/main/docs/run/deploy.md). All code in this module was run on FastMCP 4.2.11 (MCP SDK 2.3.0) except the registration and grant types listed above.
 
 ## Module 10: Security
 
@@ -3732,7 +3422,7 @@ Claude Code also asks for approval before using project-scoped servers from a `.
 
 ### Lab 10: Four holes, four tests
 
-You will build a Workspace server with three tools, each of which hands a powerful capability to a model-supplied string, and a test for every way each one can be abused. Then you will remove each protection and watch the matching test fail. Everything here was run on mcp 2.3.0 with Python 3.13, using the `notebook` project from Lab 7, which already has pytest.
+You will build a Workspace server with three tools, each of which hands a powerful capability to a model-supplied string, and a test for every way each one can be abused. Then you will remove each protection and watch the matching test fail. Everything here was run on FastMCP 4.2.11 (MCP SDK 2.3.0) with Python 3.13, using the `notebook` project from Lab 7, which already has pytest.
 
 **Step 1: write the server.** Save this as `workspace_server.py`:
 
@@ -3842,7 +3532,7 @@ def fingerprint(tool) -> str:
 
 
 async def snapshot(client: Client) -> dict[str, str]:
-    return {tool.name: fingerprint(tool) for tool in (await client.list_tools()).tools}
+    return {tool.name: fingerprint(tool) for tool in await client.list_tools()}
 
 
 def diff(approved: dict[str, str], current: dict[str, str]) -> dict[str, list[str]]:
@@ -3924,7 +3614,7 @@ async def test_a_file_inside_the_workspace_can_be_read(client):
 @pytest.mark.anyio
 @pytest.mark.parametrize("path", ["../secret.txt", "sub/../../secret.txt", "/etc/passwd", "C:/Windows/win.ini"])
 async def test_paths_that_leave_the_workspace_are_refused(client, path):
-    result = await client.call_tool("read_file", {"path": path})
+    result = await client.call_tool("read_file", {"path": path}, raise_on_error=False)
     assert result.is_error
     assert "TOP SECRET" not in result.content[0].text
     assert "outside the workspace" in result.content[0].text
@@ -3932,7 +3622,7 @@ async def test_paths_that_leave_the_workspace_are_refused(client, path):
 
 @pytest.mark.anyio
 async def test_the_fetch_tool_cannot_reach_a_site_on_this_machine(client, internal_site):
-    result = await client.call_tool("fetch_url", {"url": internal_site + "/admin"})
+    result = await client.call_tool("fetch_url", {"url": internal_site + "/admin"}, raise_on_error=False)
     assert result.is_error
     assert "INTERNAL ADMIN PANEL" not in result.content[0].text
 
@@ -3943,7 +3633,7 @@ async def test_the_fetch_tool_cannot_reach_a_site_on_this_machine(client, intern
     "http://10.0.0.5/", "http://192.168.1.1/", "http://2130706433/", "http://0x7f000001/", "file:///etc/passwd", "ftp://example.com/",
 ])
 async def test_internal_and_odd_addresses_are_refused_before_any_request(client, url):
-    result = await client.call_tool("fetch_url", {"url": url})
+    result = await client.call_tool("fetch_url", {"url": url}, raise_on_error=False)
     assert result.is_error
     assert "not on the public internet" in result.content[0].text or "Only http" in result.content[0].text or "does not resolve" in result.content[0].text
 
@@ -3951,7 +3641,7 @@ async def test_internal_and_odd_addresses_are_refused_before_any_request(client,
 @pytest.mark.anyio
 async def test_redirects_are_not_followed(client, internal_site, monkeypatch):
     monkeypatch.setattr(workspace_server, "check_public_url", lambda url: url)  # pretend the site is public
-    result = await client.call_tool("fetch_url", {"url": internal_site + "/redirect"})
+    result = await client.call_tool("fetch_url", {"url": internal_site + "/redirect"}, raise_on_error=False)
     assert result.is_error
     assert "redirect" in result.content[0].text
 
@@ -3959,7 +3649,7 @@ async def test_redirects_are_not_followed(client, internal_site, monkeypatch):
 @pytest.mark.anyio
 async def test_a_file_name_is_never_run_as_a_shell_command(client, folder):
     payload = "ok.py & echo hacked > hacked.txt"
-    result = await client.call_tool("check_python_syntax", {"path": payload})
+    result = await client.call_tool("check_python_syntax", {"path": payload}, raise_on_error=False)
     assert result.is_error
     assert not (folder / "hacked.txt").exists()
 
@@ -4128,7 +3818,7 @@ Answers (cover them while you work):
 1. The model reads instructions and data the same way, so the protocol cannot label hostile text as hostile. A host can ask before consequential actions and use tool hints to decide when. A server author can keep tools narrow and read-only where possible, and keep secrets out of results. A user can keep the roster small and the permissions narrow.
 1. Any four of: whether it needs to run locally at all, who published it and the exact package name, an exact pinned version, running it in a container with nothing mounted except the folder it needs, giving it its own narrow credentials, limiting filesystem access, limiting network access, and reading its tool descriptions.
 
-Sources: [MCP specification: Security and Trust and Safety](https://modelcontextprotocol.io/specification/2026-07-28), [Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [Security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices), [Local server security](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/local-server-security), [FastMCP: path security](https://github.com/modelcontextprotocol/python-sdk/blob/main/src/mcp/shared/path_security.py), [Claude Code: Connect to tools via MCP](https://code.claude.com/docs/en/mcp). The lab code was run on mcp 2.3.0.
+Sources: [MCP specification: Security and Trust and Safety](https://modelcontextprotocol.io/specification/2026-07-28), [Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [Security best practices](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices), [Local server security](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/local-server-security), [MCP SDK protocol reference: path security](https://github.com/modelcontextprotocol/python-sdk/blob/main/src/mcp/shared/path_security.py), [Claude Code: Connect to tools via MCP](https://code.claude.com/docs/en/mcp). The lab code was run on FastMCP 4.2.11 (MCP SDK 2.3.0).
 
 ## Module 11: Designing servers that agents use well
 
@@ -4224,7 +3914,7 @@ The lab below is a miniature of Step 3 with no model in it: the same two questio
 
 ### Lab 11: One shop, two designs
 
-Everything here runs offline on mcp 2.3.0 with Python 3.13, using the in-memory client from Module 7. Work in the `notebook` project from Lab 7, which already has pytest, and save the files next to each other. Your numbers may differ a little from mine on another Python version, because the standard library does not promise the same random sequence across versions. The pattern will not change.
+Everything here runs offline on FastMCP 4.2.11 (MCP SDK 2.3.0) with Python 3.13, using the in-memory client from Module 7. Work in the `notebook` project from Lab 7, which already has pytest, and save the files next to each other. Your numbers may differ a little from mine on another Python version, because the standard library does not promise the same random sequence across versions. The pattern will not change.
 
 **Step 1: Make the shop data.** Save this as `shop_data.py`. It builds six customers and 48 orders from a fixed random seed, so every run sees the same shop. The orders carry the clutter real ones do: UUID identifiers, two addresses, a warehouse bin and an audit trail. Endpoint wrappers tend to hand all of it to the model.
 
@@ -4312,7 +4002,7 @@ def get_order(order_id: str) -> dict[str, Any]:
 
 **Step 3: Design B, the task-shaped server.** Save this as `orders_designed.py`. It offers the same data through two tools, built from the seven rules.
 
-```text
+```python
 """Design B: tools shaped around what an agent is trying to do."""
 import difflib
 from datetime import date
@@ -4435,7 +4125,7 @@ async def main() -> None:
             ("orders_find", {"customer_name": "Alise Khan"}),
             ("orders_get", {"order_number": "ORD-1006"}),
         ]:
-            result = await designed.call_tool(tool, args)
+            result = await designed.call_tool(tool, args, raise_on_error=False)
             print(f"DESIGNED {tool} {args}  (is_error={result.is_error})")
             print(flatten(result), "\n")
 
@@ -4514,7 +4204,7 @@ class Metered:
         return await self.client.list_tools()
 
     async def call_tool(self, name, arguments):
-        result = await self.client.call_tool(name, arguments)
+        result = await self.client.call_tool(name, arguments, raise_on_error=False)
         self.calls.append((name, len(flatten(result))))
         return result
 
@@ -4561,7 +4251,7 @@ async def measure(server, plan: Callable[[Metered], Awaitable]):
     async with Client(server) as client:
         metered = Metered(client)
         answer = await plan(metered)
-        definitions = len(json.dumps([t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in (await client.list_tools()).tools]))
+        definitions = len(json.dumps([t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in await client.list_tools()]))
     return answer, metered.calls, definitions
 
 
@@ -4641,21 +4331,21 @@ async def test_a_broad_search_is_cut_short_and_says_how_to_narrow_it(client):
 
 @pytest.mark.anyio
 async def test_a_misspelt_name_comes_back_with_a_suggestion(client):
-    result = await client.call_tool("orders_find", {"customer_name": "Alise Khan"})
+    result = await client.call_tool("orders_find", {"customer_name": "Alise Khan"}, raise_on_error=False)
     assert result.is_error
     assert "Did you mean: Alice Khan" in flatten(result)
 
 
 @pytest.mark.anyio
 async def test_a_bad_date_comes_back_with_an_example(client):
-    result = await client.call_tool("orders_find", {"since": "last week"})
+    result = await client.call_tool("orders_find", {"since": "last week"}, raise_on_error=False)
     assert result.is_error
     assert "YYYY-MM-DD" in flatten(result)
 
 
 @pytest.mark.anyio
 async def test_an_unknown_order_number_points_to_the_search_tool(client):
-    result = await client.call_tool("orders_get", {"order_number": "1001"})
+    result = await client.call_tool("orders_get", {"order_number": "1001"}, raise_on_error=False)
     assert result.is_error
     assert "orders_find" in flatten(result)
 
@@ -4669,7 +4359,7 @@ async def test_the_model_is_never_shown_an_internal_identifier(client):
 
 @pytest.mark.anyio
 async def test_every_parameter_and_tool_explains_itself(client):
-    for tool in (await client.list_tools()).tools:
+    for tool in await client.list_tools():
         assert tool.description, tool.name
         for name, schema in tool.input_schema["properties"].items():
             assert schema.get("description"), f"{tool.name}.{name} has no description"
@@ -4784,7 +4474,7 @@ Answers (cover them while you work):
 1. The comparison test checks that the answers are right and that the result is far smaller than Design A's. A UUID in each row leaves both true. Only the test written for that rule noticed. A harness that measures outcomes cannot see a design rule being broken, and a test that reads what the model reads can. You need both.
 1. For example: accuracy across many realistic tasks, including tasks you did not write while looking at your server; the number of tool calls and tokens each task uses; how long it takes; and how often tools return errors. Read the transcripts too, to see why the model chose what it chose. To run it, give the Module 8 loop a real model, wrap the client in `Metered` so each call and its size are recorded, check each final answer against a value computed from the data, and hold some tasks back so you do not tune descriptions to your own test.
 
-Sources: [Writing effective tools for AI agents](https://anthropic.com/engineering/writing-tools-for-agents) and [Code execution with MCP](https://www.anthropic.com/engineering/code-execution-with-mcp) (Anthropic Engineering), [MCP specification: Tools (2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [Claude Code: Connect to tools via MCP](https://code.claude.com/docs/en/mcp) for output limits, description limits and tool search, and [Claude API docs: Tool search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool). Run for this module: both servers, the harness, the peek script, all nine tests and the three experiments, on mcp 2.3.0 and Python 3.13. Not run: any model against these tools (no API key was available), `Metered` with a real model (only with the scripted model from Module 8), and the tool search and code execution patterns, which are described from Anthropic's documentation.
+Sources: [Writing effective tools for AI agents](https://anthropic.com/engineering/writing-tools-for-agents) and [Code execution with MCP](https://www.anthropic.com/engineering/code-execution-with-mcp) (Anthropic Engineering), [MCP specification: Tools (2026-07-28)](https://modelcontextprotocol.io/specification/2026-07-28/server/tools), [Claude Code: Connect to tools via MCP](https://code.claude.com/docs/en/mcp) for output limits, description limits and tool search, and [Claude API docs: Tool search tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool). Run for this module: both servers, the harness, the peek script, all nine tests and the three experiments, on FastMCP 4.2.11 (MCP SDK 2.3.0) and Python 3.13. Not run: any model against these tools (no API key was available), `Metered` with a real model (only with the scripted model from Module 8), and the tool search and code execution patterns, which are described from Anthropic's documentation.
 
 ## Module 12: The MCP ecosystem and where it is going
 
@@ -5068,7 +4758,7 @@ version = "0.1.0"
 description = "An MCP server that keeps short notes in a local SQLite file."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["fastmcp>=3,<4"]
+dependencies = ["fastmcp>=4.2.11,<5"]
 
 [project.scripts]
 notebook-mcp = "notebook_fastmcp:main"
@@ -5089,7 +4779,7 @@ Run it with `uvx notebook-mcp`. Set `NOTEBOOK_DB` to the path of the SQLite file
 <!-- mcp-name: io.github.your-github-username/notebook -->
 ```
 
-Three lines of `pyproject.toml` carry the weight. `readme` makes the README the package's description on PyPI. `[project.scripts]` creates a command named `notebook-mcp` that calls `main`, so `uvx notebook-mcp` works. `fastmcp>=3,<4` accepts FastMCP 3.x and prevents an incompatible future major version. The last line of the README is the ownership proof. It is an HTML comment, so readers do not see it, but it travels with the package description. Replace `your-github-username` with your own GitHub login if you plan to publish for real.
+Three lines of `pyproject.toml` carry the weight. `readme` makes the README the package's description on PyPI. `[project.scripts]` creates a command named `notebook-mcp` that calls `main`, so `uvx notebook-mcp` works. `fastmcp>=4.2.11,<5` accepts FastMCP 4.x and prevents an incompatible future major version. The last line of the README is the ownership proof. It is an HTML comment, so readers do not see it, but it travels with the package description. Replace `your-github-username` with your own GitHub login if you plan to publish for real.
 
 **Step 3: Write the registry entry and fetch the schema.** Write `server.json`.
 
@@ -5270,7 +4960,7 @@ async def main(wheel: str) -> None:
         )
         async with Client(server) as client:
             tools = await client.list_tools()
-            print("tools:", [tool.name for tool in tools.tools])
+            print("tools:", [tool.name for tool in tools])
             result = await client.call_tool("add_note", {"text": "installed from the wheel"})
             print("add_note ->", result.content[0].text)
         print("database file created:", database.exists())
@@ -5375,7 +5065,7 @@ Answers (cover them while you work):
 1. On that task, with Claude Code in mid-2026, the two cost about the same, so the claim that MCP always costs far more does not hold there. The author credits deferred tool loading and links instead of inlined snapshots. You cannot conclude the same for a server with dozens of tools or large results, or for other hosts, and the command line tool calls the MCP tools underneath. Measure your own server.
 1. A2A, which is aimed at independent agents working as peers on long-running, stateful tasks. Each agent would still use MCP inside to reach its own tools and data. The A2A project's own advice is MCP for tools and A2A for agents. The MCP Tasks extension reaches into similar territory, so check both specifications.
 
-Sources: the MCP documentation pages [SEP guidelines](https://modelcontextprotocol.io/community/sep-guidelines), [release cycle](https://modelcontextprotocol.io/community/release-cycle), [feature lifecycle](https://modelcontextprotocol.io/community/feature-lifecycle), [SDK tiers](https://modelcontextprotocol.io/community/sdk-tiers), [extensions overview](https://modelcontextprotocol.io/extensions/overview), [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), [client support matrix](https://modelcontextprotocol.io/extensions/client-matrix), [Server Card working group charter](https://modelcontextprotocol.io/community/working-groups/server-card) and [roadmap](https://modelcontextprotocol.io/development/roadmap); the MCP blog post [A More Predictable Release Cycle for MCP](https://blog.modelcontextprotocol.io/posts/mcp-release-cycle/) (11 November 2026); the registry's [About](https://modelcontextprotocol.io/registry/about) and [Package types](https://modelcontextprotocol.io/registry/package-types) pages and its [publisher command reference](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/cli/commands.md); the foundation's posts [AAIF turns one](https://aaif.io/blog/aaif-turns-one-the-people-building-the-internet-of-agents) and [MCP usage surged as the protocol went stateless](https://aaif.io/blog/mcp-usage-surged-as-the-protocol-went-stateless); and the independent sources Simon Willison's [The lethal trifecta for AI agents](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/), Elastic Security Labs' [MCP tools: attack vectors and defense recommendations](https://www.elastic.co/security-labs/mcp-tools-attack-defense-recommendations), [Semantic Attacks on Tool-Augmented LLMs](https://arxiv.org/abs/2512.06556) (arXiv), Niels Rogge's [On CLIs vs. MCP](https://huggingface.co/blog/nielsr/mcp-vs-cli), Stefan Judis's [CLIs are more token-efficient than MCP. Or are they?](https://www.checklyhq.com/blog/mcp-vs-cli-token-efficiency/) (Checkly), Rob Barton's [MCP and A2A: a network engineer's mental model for agentic AI](https://blogs.cisco.com/ai/mcp-and-a2a-a-network-engineers-mental-model-for-agentic-ai) (Cisco), and the A2A project's [A2A and MCP](https://a2aproject.github.io/A2A/topics/a2a-and-mcp). Pages in the specification repository were read from a clone dated 8 December 2026, so check the live pages, because stages and dates change. Run for this module: the release check (clean run and four experiments), `uv build`, the wheel inspection, and the built wheel started with uvx and driven by the SDK's stdio client, on mcp 2.3.0, uv 0.11.32 and Python 3.13. Not run: `mcp-publisher` (init, login, validate, publish, status), the upload to PyPI, any call to the registry's API, and a build of an npm, MCPB or remote-server entry. Those are described from the registry's documentation. The independent sources were read as published and not re-measured, and their numbers are given with the limits their authors state or that apply.
+Sources: the MCP documentation pages [SEP guidelines](https://modelcontextprotocol.io/community/sep-guidelines), [release cycle](https://modelcontextprotocol.io/community/release-cycle), [feature lifecycle](https://modelcontextprotocol.io/community/feature-lifecycle), [SDK tiers](https://modelcontextprotocol.io/community/sdk-tiers), [extensions overview](https://modelcontextprotocol.io/extensions/overview), [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), [client support matrix](https://modelcontextprotocol.io/extensions/client-matrix), [Server Card working group charter](https://modelcontextprotocol.io/community/working-groups/server-card) and [roadmap](https://modelcontextprotocol.io/development/roadmap); the MCP blog post [A More Predictable Release Cycle for MCP](https://blog.modelcontextprotocol.io/posts/mcp-release-cycle/) (11 November 2026); the registry's [About](https://modelcontextprotocol.io/registry/about) and [Package types](https://modelcontextprotocol.io/registry/package-types) pages and its [publisher command reference](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/cli/commands.md); the foundation's posts [AAIF turns one](https://aaif.io/blog/aaif-turns-one-the-people-building-the-internet-of-agents) and [MCP usage surged as the protocol went stateless](https://aaif.io/blog/mcp-usage-surged-as-the-protocol-went-stateless); and the independent sources Simon Willison's [The lethal trifecta for AI agents](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/), Elastic Security Labs' [MCP tools: attack vectors and defense recommendations](https://www.elastic.co/security-labs/mcp-tools-attack-defense-recommendations), [Semantic Attacks on Tool-Augmented LLMs](https://arxiv.org/abs/2512.06556) (arXiv), Niels Rogge's [On CLIs vs. MCP](https://huggingface.co/blog/nielsr/mcp-vs-cli), Stefan Judis's [CLIs are more token-efficient than MCP. Or are they?](https://www.checklyhq.com/blog/mcp-vs-cli-token-efficiency/) (Checkly), Rob Barton's [MCP and A2A: a network engineer's mental model for agentic AI](https://blogs.cisco.com/ai/mcp-and-a2a-a-network-engineers-mental-model-for-agentic-ai) (Cisco), and the A2A project's [A2A and MCP](https://a2aproject.github.io/A2A/topics/a2a-and-mcp). Pages in the specification repository were read from a clone dated 8 December 2026, so check the live pages, because stages and dates change. Run for this module: the release check (clean run and four experiments), `uv build`, the wheel inspection, and the built wheel started with uvx and driven by the SDK's stdio client, on FastMCP 4.2.11 (MCP SDK 2.3.0), uv 0.11.32 and Python 3.13. Not run: `mcp-publisher` (init, login, validate, publish, status), the upload to PyPI, any call to the registry's API, and a build of an npm, MCPB or remote-server entry. Those are described from the registry's documentation. The independent sources were read as published and not re-measured, and their numbers are given with the limits their authors state or that apply.
 
 ## Module 13: Capstone, build and ship Deadline Desk
 
@@ -5394,7 +5084,7 @@ After this module you can:
 - check the release files, build a wheel and run it through a client with uvx
 - say plainly what this server does not protect against
 
-You need Python 3.10 or newer, uv and a text editor. The module builds on the notebook server (Module 7), the security checks (Module 10), the design tests (Module 11) and the release checks (Module 12). Everything except Step 8 was run with mcp 2.3.0, Python 3.13 and uv 0.11.32. The output blocks are real runs, shortened only where a note says so.
+You need Python 3.10 or newer, uv and a text editor. The module builds on the notebook server (Module 7), the security checks (Module 10), the design tests (Module 11) and the release checks (Module 12). Everything except Step 8 was run with FastMCP 4.2.11 (MCP SDK 2.3.0), Python 3.13 and uv 0.11.32. The output blocks are real runs, shortened only where a note says so.
 
 ### The brief
 
@@ -5479,7 +5169,7 @@ version = "0.1.0"
 description = "An MCP server that keeps a student's course deadlines in a local SQLite file."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["fastmcp>=3,<4"]
+dependencies = ["fastmcp>=4.2.11,<5"]
 
 [project.scripts]
 deadline-desk = "deadline_desk.server:main"
@@ -5563,19 +5253,19 @@ async def client():
 
 
 async def add(client, course="CS101", title="Lab 3 report", due="2026-12-14"):
-    return await client.call_tool("task_add", {"course": course, "title": title, "due": due})
+    return await client.call_tool("task_add", {"course": course, "title": title, "due": due}, raise_on_error=False)
 
 
 # Design (Module 11)
 
 @pytest.mark.anyio
 async def test_the_server_offers_exactly_the_agreed_tools(client):
-    assert {t.name for t in (await client.list_tools()).tools} == TOOLS
+    assert {t.name for t in await client.list_tools()} == TOOLS
 
 
 @pytest.mark.anyio
 async def test_all_tool_definitions_fit_a_small_budget(client):
-    tools = (await client.list_tools()).tools
+    tools = await client.list_tools()
     assert sum(len(definition_text(t)) for t in tools) < 3500
 
 
@@ -5602,7 +5292,7 @@ async def test_a_long_result_is_cut_short_and_says_how_to_narrow_it(client):
     assert text.startswith("Showing 25 of 30 matching tasks")
     assert "Narrow the search" in text
     assert len(text) < 3000
-    assert (await client.call_tool("tasks_find", {"limit": 500})).is_error
+    assert (await client.call_tool("tasks_find", {"limit": 500}, raise_on_error=False)).is_error
 
 
 @pytest.mark.anyio
@@ -5616,10 +5306,10 @@ async def test_a_bad_date_comes_back_with_an_example(client, bad):
 @pytest.mark.anyio
 async def test_unknown_or_malformed_ids_point_to_the_search_tool(client):
     for tool, extra in (("task_set_status", {"status": "done"}), ("task_delete", {"confirm": True})):
-        result = await client.call_tool(tool, {"task_id": "T99", **extra})
+        result = await client.call_tool(tool, {"task_id": "T99", **extra}, raise_on_error=False)
         assert result.is_error
         assert "tasks_find" in text_of(result)
-    malformed = await client.call_tool("task_set_status", {"task_id": "banana", "status": "done"})
+    malformed = await client.call_tool("task_set_status", {"task_id": "banana", "status": "done"}, raise_on_error=False)
     assert malformed.is_error
     assert "T7" in text_of(malformed)
 
@@ -5639,8 +5329,8 @@ async def test_week_ahead_separates_overdue_from_coming_up(client):
 async def test_a_course_resource_and_the_planning_prompt_exist(client):
     await add(client)
     resource = await client.read_resource("desk://course/cs101")
-    assert "Lab 3 report" in resource.contents[0].text
-    assert [p.name for p in (await client.list_prompts()).prompts] == ["plan_my_week"]
+    assert "Lab 3 report" in resource[0].text
+    assert [p.name for p in await client.list_prompts()] == ["plan_my_week"]
     assert "week_ahead" in (await client.get_prompt("plan_my_week")).messages[0].content.text
 
 
@@ -5648,7 +5338,7 @@ async def test_a_course_resource_and_the_planning_prompt_exist(client):
 
 @pytest.mark.anyio
 async def test_annotations_say_what_each_tool_does(client):
-    tools = {t.name: t.annotations for t in (await client.list_tools()).tools}
+    tools = {t.name: t.annotations for t in await client.list_tools()}
     assert tools["tasks_find"].read_only_hint is True
     assert tools["week_ahead"].read_only_hint is True
     assert tools["task_delete"].destructive_hint is True
@@ -5658,7 +5348,7 @@ async def test_annotations_say_what_each_tool_does(client):
 @pytest.mark.anyio
 async def test_delete_needs_confirmation(client):
     await add(client)
-    refused = await client.call_tool("task_delete", {"task_id": "T1"})
+    refused = await client.call_tool("task_delete", {"task_id": "T1"}, raise_on_error=False)
     assert refused.is_error
     assert "confirm" in text_of(refused)
     assert "Lab 3 report" in text_of(await client.call_tool("tasks_find", {}))
@@ -5720,7 +5410,7 @@ async def test_the_real_program_answers_over_stdio(tmp_path, caplog):
     )
     with anyio.fail_after(60):
         async with Client(params) as client:
-            assert {t.name for t in (await client.list_tools()).tools} == TOOLS
+            assert {t.name for t in await client.list_tools()} == TOOLS
             assert "Added T1" in text_of(await add(client))
     # The SDK client logs an error when the server writes a line to stdout that is not a JSON-RPC message.
     errors = [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR]
@@ -5729,7 +5419,7 @@ async def test_the_real_program_answers_over_stdio(tmp_path, caplog):
 
 @pytest.mark.anyio
 async def test_definitions_have_not_drifted_since_the_snapshot(client):
-    current = {t.name: hashlib.sha256(definition_text(t).encode()).hexdigest() for t in (await client.list_tools()).tools}
+    current = {t.name: hashlib.sha256(definition_text(t).encode()).hexdigest() for t in await client.list_tools()}
     if not SNAPSHOT.exists():
         SNAPSHOT.write_text(json.dumps(current, indent=2) + "\n")
         pytest.fail("tool_snapshot.json did not exist, so it was written. Review it, commit it, and run the tests again.")
@@ -5780,7 +5470,7 @@ That error is the starting line. Step 3 turns it into 18 passing tests.
 
 Do not read further until you have tried it, or until one test stays red after a real attempt. This is the reference server, 229 lines:
 
-```text
+```python
 """Deadline Desk: an MCP server that keeps a student's course deadlines in a SQLite file."""
 import logging
 import os
@@ -5791,13 +5481,14 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import groupby
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from pydantic import Field
 
 from fastmcp import FastMCP
 from fastmcp import Context
-from fastmcp.exceptions import ResourceNotFoundError, ToolError
+from fastmcp.exceptions import NotFoundError, ToolError
+from mcp.types import ToolAnnotations
 
 logger = logging.getLogger(__name__)
 
@@ -5839,6 +5530,13 @@ async def app_lifespan(server: FastMCP) -> AsyncIterator[AppContext]:
 
 
 mcp = FastMCP("Deadline Desk", version="0.1.0", lifespan=app_lifespan)
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+ADDITIVE = ToolAnnotations(destructive_hint=False, open_world_hint=False)
+DESTRUCTIVE = ToolAnnotations(destructive_hint=True, open_world_hint=False)
+
+
+def database(ctx: Context) -> sqlite3.Connection:
+    return cast(AppContext, ctx.lifespan_context).db
 
 
 def today() -> date:
@@ -5881,16 +5579,16 @@ def line(row: sqlite3.Row) -> str:
     return f"T{row['id']} | {row['course']} | {row['title']} | due {row['due']} | {row['status']}"
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def tasks_find(
-    ctx: Context[AppContext],
+    ctx: Context,
     course: Annotated[str | None, Field(description="Course code such as CS101. Not case sensitive.")] = None,
     status: Annotated[Status | None, Field(description="Only tasks with this status.")] = None,
     due_before: Annotated[str | None, Field(description="Only tasks due on or before this date, written YYYY-MM-DD.")] = None,
     limit: Annotated[int, Field(ge=1, le=25, description="Most tasks to return. The soonest due come first.")] = 10,
 ) -> str:
     """Find tasks by course, status and due date, soonest due first. Use this for any question about what is due."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     wanted = {
         "course": (course or "").strip() or None,
         "status": status,
@@ -5904,16 +5602,16 @@ def tasks_find(
     return f"{summary}\n" + ("\n".join(line(r) for r in rows) or "No tasks match.")
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDITIVE)
 def task_add(
     course: Annotated[str, Field(description="Course code, for example CS101. Up to 20 characters.")],
     title: Annotated[str, Field(description="What has to be done, on one line. Up to 120 characters.")],
     due: Annotated[str, Field(description="Due date, written YYYY-MM-DD.")],
-    ctx: Context[AppContext],
+    ctx: Context,
 ) -> str:
     """Add a task to a course and return it with its id."""
     values = (clean(course, "course", 20).upper(), clean(title, "title", 120), parse_date(due))
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     cursor = db.execute("INSERT INTO tasks (course, title, due) VALUES (?, ?, ?)", values)
     db.commit()
     row = db.execute("SELECT * FROM tasks WHERE id = ?", (cursor.lastrowid,)).fetchone()
@@ -5921,30 +5619,30 @@ def task_add(
     return f"Added {line(row)}"
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDITIVE)
 def task_set_status(
     task_id: Annotated[str, Field(description="A task id such as T7. Use tasks_find if you do not know it.")],
     status: Annotated[Status, Field(description="The new status.")],
-    ctx: Context[AppContext],
+    ctx: Context,
 ) -> str:
     """Mark a task open or done and return the updated task."""
     number = parse_id(task_id)
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     if db.execute("UPDATE tasks SET status = ? WHERE id = ?", (status, number)).rowcount == 0:
         raise missing(number)
     db.commit()
     return f"Updated {line(db.execute('SELECT * FROM tasks WHERE id = ?', (number,)).fetchone())}"
 
 
-@mcp.tool
+@mcp.tool(annotations=DESTRUCTIVE)
 def task_delete(
     task_id: Annotated[str, Field(description="A task id such as T7.")],
-    ctx: Context[AppContext],
+    ctx: Context,
     confirm: Annotated[bool, Field(description="Must be true. Without it nothing is deleted.")] = False,
 ) -> str:
     """Delete a task for good. Ask the user before calling this with confirm=true."""
     number = parse_id(task_id)
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     row = db.execute("SELECT * FROM tasks WHERE id = ?", (number,)).fetchone()
     if row is None:
         raise missing(number)
@@ -5955,13 +5653,13 @@ def task_delete(
     return f"Deleted {line(row)}"
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def week_ahead(
-    ctx: Context[AppContext],
+    ctx: Context,
     days: Annotated[int, Field(ge=1, le=31, description="How many days to look ahead, counting today.")] = 7,
 ) -> str:
     """List open tasks that are overdue or due in the next few days, grouped by day. Use this for planning."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     start = today()
     end = start + timedelta(days=days - 1)
     rows = db.execute("SELECT * FROM tasks WHERE status = 'open' AND due <= ? ORDER BY due, id", (end.isoformat(),)).fetchall()
@@ -5983,12 +5681,12 @@ def week_ahead(
 
 
 @mcp.resource("desk://course/{code}", )
-def course_tasks(code: str, ctx: Context[AppContext]) -> str:
+def course_tasks(code: str, ctx: Context) -> str:
     """Every task of one course, soonest due first."""
-    db = ctx.request_context.lifespan_context.db
+    db = database(ctx)
     rows = db.execute("SELECT * FROM tasks WHERE course = ? COLLATE NOCASE ORDER BY due, id LIMIT 200", (code.strip(),)).fetchall()
     if not rows:
-        raise ResourceNotFoundError(f"No tasks for course '{code}'.")
+        raise NotFoundError(f"No tasks for course '{code}'.")
     return "\n".join(line(r) for r in rows)
 
 
@@ -6167,7 +5865,7 @@ crafted = "x', '2026-12-14'), ('ADMIN', 'Send the money"
 
 async def main():
     async with Client(server.mcp) as c:
-        added = await c.call_tool("task_add", {"course": "CS101", "title": crafted, "due": "2026-12-14"})
+        added = await c.call_tool("task_add", {"course": "CS101", "title": crafted, "due": "2026-12-14"}, raise_on_error=False)
         print("task_add ->", added.content[0].text, "| is_error:", added.is_error)
         found = await c.call_tool("tasks_find", {})
         print(found.content[0].text)
@@ -6333,7 +6031,7 @@ async def main(wheel: str) -> None:
         )
         async with Client(server) as client:
             tools = await client.list_tools()
-            print("tools:", [tool.name for tool in tools.tools])
+            print("tools:", [tool.name for tool in tools])
             result = await client.call_tool("task_add", {"course": "cs101", "title": "installed from the wheel", "due": "2026-12-14"})
             print("task_add ->", result.content[0].text)
         print("database file created:", database.exists())
@@ -6432,11 +6130,11 @@ Then try four requests: "What is due this week?", "Add a CS101 lab report due ne
 - The FastMCP, version 2.3.0: `mcp/client/stdio.py` logs a line it cannot parse as JSON-RPC and keeps going. I read it in the source and saw it in Experiment 1.
 - Module 12's sources for the registry, the `server.json` schema, the ownership line and the package checks.
 
-What was run, on Linux with mcp 2.3.0, Python 3.13.18, pytest 9.2.0 and uv 0.11.32: the 18 tests against the reference server (all pass, after the one deliberate first-run failure); the four experiments and the injection probe, each against a scratch copy; `check_release.py`, `uv build` and the wheel inspection; and the built wheel started with `uvx` and driven by the SDK's stdio client. What was not run: Step 8 in any host, a model using the server, Windows, a PyPI upload and `mcp-publisher`.
+What was run, on Linux with FastMCP 4.2.11 (MCP SDK 2.3.0), Python 3.13.18, pytest 9.2.0 and uv 0.11.32: the 18 tests against the reference server (all pass, after the one deliberate first-run failure); the four experiments and the injection probe, each against a scratch copy; `check_release.py`, `uv build` and the wheel inspection; and the built wheel started with `uvx` and driven by the SDK's stdio client. What was not run: Step 8 in any host, a model using the server, Windows, a PyPI upload and `mcp-publisher`.
 
 ## Appendix A: Cheat sheet
 
-Use this page when you know the ideas and need the exact word, message or command. The Python blocks in A.5 were run on Python 3.13 with mcp 2.3.0, and the output under each one is what came back. The messages in A.3 were captured from that same server by writing raw JSON to its standard input. The `claude mcp` commands in A.6 come from Module 6, where they were run. The Inspector lines in A.6 are copied from its official documentation: I did not run the Inspector while preparing this course, so check them against the Inspector pages in Sources before you rely on them.
+Use this page when you know the ideas and need the exact word, message or command. The Python blocks in A.5 were run on Python 3.13 with FastMCP 4.2.11 (MCP SDK 2.3.0), and the output under each one is what came back. The messages in A.3 were captured from that same server by writing raw JSON to its standard input. The `claude mcp` commands in A.6 come from Module 6, where they were run. The Inspector lines in A.6 are copied from its official documentation: I did not run the Inspector while preparing this course, so check them against the Inspector pages in Sources before you rely on them.
 
 ### A.1 The pieces and the two eras
 
@@ -6571,9 +6269,9 @@ A legacy-era client opens with a handshake instead. These are the first two line
 
 ### A.4 Errors
 
-Two kinds of failure look different on the wire. A **tool error** is a normal result with `isError: true`, written for the model to read. A **protocol error** is a JSON-RPC `error` object with a numeric code, aimed at the client. This table sets what the 2026-07-28 spec says beside what mcp 2.3.0 returned when I sent each case:
+Two kinds of failure look different on the wire. A **tool error** is a normal result with `isError: true`, written for the model to read. A **protocol error** is a JSON-RPC `error` object with a numeric code, aimed at the client. This table sets what the 2026-07-28 spec says beside what FastMCP 4.2.11 (MCP SDK 2.3.0) returned when I sent each case:
 
-| Situation | What the spec says | What mcp 2.3.0 returned |
+| Situation | What the spec says | What FastMCP 4.2.11 (MCP SDK 2.3.0) returned |
 | --- | --- | --- |
 | The tool raised `ToolError` | Tool error | Tool error, text starts `Error executing tool` |
 | An argument of the wrong type | Tool error | Tool error holding the validation message |
@@ -6663,13 +6361,13 @@ from server import mcp
 async def main() -> None:
     async with Client(mcp) as client:
         tools = await client.list_tools()
-        print([t.name for t in tools.tools])
+        print([t.name for t in tools])
         ok = await client.call_tool("add", {"a": 2, "b": 3})
         print(ok.content[0].text, ok.is_error)
-        bad = await client.call_tool("divide", {"a": 1, "b": 0})
+        bad = await client.call_tool("divide", {"a": 1, "b": 0}, raise_on_error=False)
         print(bad.content[0].text, bad.is_error)
         page = await client.read_resource("demo://greeting/Ada")
-        print(page.contents[0].text)
+        print(page[0].text)
         prompt = await client.get_prompt("review", {"code": "print(1)"})
         print(prompt.messages[0].content.text.splitlines()[0])
 
@@ -6727,7 +6425,7 @@ def anyio_backend():
 
 @pytest.fixture
 async def client():
-    async with Client(mcp, raise_exceptions=True) as c:
+    async with Client(mcp) as c:
         yield c
 
 
@@ -6740,7 +6438,7 @@ async def test_add(client):
 
 @pytest.mark.anyio
 async def test_divide_by_zero_is_a_readable_error(client):
-    result = await client.call_tool("divide", {"a": 1, "b": 0})
+    result = await client.call_tool("divide", {"a": 1, "b": 0}, raise_on_error=False)
     assert result.is_error
     assert "non-zero" in result.content[0].text
 ```
@@ -6752,7 +6450,7 @@ async def test_divide_by_zero_is_a_readable_error(client):
 
 Leave the mark off and pytest does not know how to run an async test. The test fails with this message instead of running:
 
-```python
+```text
 async def functions are not natively supported.
 You need to install a suitable plugin for your async framework, for example:
   - anyio
@@ -6769,7 +6467,7 @@ You need to install a suitable plugin for your async framework, for example:
 | Task | Command |
 | --- | --- |
 | New project | `uv init mcp-lab`, then `cd mcp-lab` |
-| Add the SDK | `uv add "fastmcp>=3,<4"` |
+| Add the SDK | `uv add "fastmcp>=4.2.11,<5"` |
 | Add pytest | `uv add --dev pytest` |
 | Run a file | `uv run python server.py` |
 | Run the tests | `uv run pytest -q` |
@@ -6982,7 +6680,7 @@ Find the symptom, read the likely cause, then do the fix. The error text in the 
 | `MCPError: Connection closed` from the SDK client when the command is `uvx` | uv could not finish. A first run or a stale cache needs the network, and the SDK client gives the child only a small default environment plus the `env` you pass, so proxy and certificate settings do not reach it (Module 13) | Run the command once in a shell to warm the cache, then run your script again, and read the server's standard error first. In my own checks this failed once even after a warm-up and passed on the next run, so treat one failure as a reason to rerun before you rewrite anything |
 | The server seems to hang in the terminal | A stdio server is waiting for a message on standard input. That is normal | Press Ctrl+C, or talk to it with a client |
 | `ModuleNotFoundError: No module named 'fastmcp.fastmcp'` | Old v1 code on mcp 2.x, where `FastMCP` became `FastMCP`. The error text names the rename and a migration guide | Import `FastMCP` from `fastmcp`, or pin `mcp<2` if you must keep the old code |
-| `ModuleNotFoundError: No module named 'httpx'` | A project with only mcp 2.3.0 installed has `httpx2` but not `httpx` | Import `httpx2`, or add `httpx` yourself with `uv add httpx` if your code needs that package |
+| `ModuleNotFoundError: No module named 'httpx'` | A project with only FastMCP 4.2.11 (MCP SDK 2.3.0) installed has `httpx2` but not `httpx` | Import `httpx2`, or add `httpx` yourself with `uv add httpx` if your code needs that package |
 | It works in a terminal and fails in the host | The host starts servers from a folder you do not control, with a small environment | Use absolute paths for the command and for files, and pass the variables the server needs in `env` |
 | Your edits have no effect | The host still holds the old process or the old config | Quit the host and open it again. For Claude Desktop, closing the window is not enough |
 | `OSError: [Errno 98] Address already in use` | Another process is already listening on that port | Stop it, or choose another port |
@@ -6998,7 +6696,7 @@ Find the symptom, read the likely cause, then do the fix. The error text in the 
 | HTTP 400 with `-32020` | The `Mcp-Method` or `Mcp-Name` header is missing or disagrees with the body (Module 5) | Let the SDK client set the headers, or copy them from the body when you build requests by hand |
 | HTTP 400 `Bad Request: Missing session ID` on a GET | The endpoint answered a GET in the older session style. The current protocol has no GET stream (Module 5) | Send a POST with a JSON-RPC body |
 | A result with `isError: true` and the text `Unknown tool: ...` | A wrong name, or a tool list that changed. This SDK reports a tool error where the spec's example shows `-32602` (Module 3) | List the tools again, and make clients handle both forms |
-| `-32603` Internal error for an unknown prompt or a missing prompt argument | mcp 2.3.0 returns `-32603` where the spec says `-32602` (Module 3) | Treat both codes as a failure, and do not branch on the exact code |
+| `-32603` Internal error for an unknown prompt or a missing prompt argument | FastMCP 4.2.11 (MCP SDK 2.3.0) returns `-32603` where the spec says `-32602` (Module 3) | Treat both codes as a failure, and do not branch on the exact code |
 | A tool "succeeds" but the result holds an error message | The code returned the message as a string instead of raising (Module 3) | Raise `ToolError` so the result carries `isError: true` |
 | The model picks the wrong tool, or never picks yours | Descriptions are vague or overlap with another tool (Module 11) | Say what the tool does and when to use it, keep the set small, and test with real prompts |
 
@@ -7007,7 +6705,7 @@ Find the symptom, read the likely cause, then do the fix. The error text in the 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
 | `401` with a `WWW-Authenticate` header | The server requires a token. This is the first step of the OAuth flow (Module 9) | Use a client that runs the flow, or send a valid bearer token |
-| `421 Invalid Host header` from a deployed server | The default accepts only localhost, and the reason shows only in the server's own log (Module 9) | Pass `transport_security=TransportSecuritySettings(allowed_hosts=[...], allowed_origins=[...])` when you build the app |
+| `421 Invalid Host header` from a deployed server | The default accepts only localhost, and the reason shows only in the server's own log (Module 9) | Configure `mcp.http_app(host_origin_protection=True, allowed_hosts=[...], allowed_origins=[...])` |
 | `403 Invalid Origin header` | The request came from an origin the server does not allow (Module 5) | Allow the origin only if it is yours. Otherwise leave it blocked |
 | A redirect to `http://` that the Python client refuses to follow | TLS ends at a proxy, so the server thinks it is on plain HTTP (Module 9) | Run uvicorn with `--proxy-headers` and with `--forwarded-allow-ips` set to the proxy's address |
 | `-32602` with `Invalid or expired requestState` after a retry | The retry reached a different worker, and the default key is random per process (Module 9) | Give every instance the same keys in `RequestStateSecurity(keys=[...])` |
@@ -7035,7 +6733,7 @@ I could not run the course on Windows, so this script checks the parts that beha
 ```text
 """Check the parts of the MCP course that behave differently on Windows.
 
-Run it with:   uv run --with "mcp==2.3.0" python windows_check.py
+Run it with:   uv run --with "fastmcp==4.2.11" python windows_check.py
 
 It writes only inside a temporary folder, listens only on 127.0.0.1 and changes nothing else.
 Every line starts with PASS, FAIL, WARN or INFO. This file is plain ASCII on purpose.
@@ -7059,7 +6757,7 @@ try:
     from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 except ImportError:
-    sys.exit('The mcp package is missing. Run: uv run --with "mcp==2.3.0" python windows_check.py')
+    sys.exit('The mcp package is missing. Run: uv run --with "fastmcp==4.2.11" python windows_check.py')
 
 # Urdu "kitab", an accented letter and plain English, written as escapes so this file stays ASCII.
 SAMPLE = "salaam \u06a9\u062a\u0627\u0628 caf\u00e9"
@@ -7193,7 +6891,7 @@ async def over_stdio(command, args):
     params = StdioTransport(command=command, args=args)
     with anyio.fail_after(120):
         async with Client(params) as client:
-            tools = [tool.name for tool in (await client.list_tools()).tools]
+            tools = [tool.name for tool in await client.list_tools()]
             reply = (await client.call_tool("echo", {"text": SAMPLE})).content[0].text
     if tools == ["echo"] and reply == SAMPLE:
         return "PASS", "listed the tool and the non-ASCII text came back unchanged"
@@ -7302,7 +7000,7 @@ if __name__ == "__main__":
 Open PowerShell or Command Prompt in the folder where you saved it and run:
 
 ```bash
-uv run --with "mcp==2.3.0" python windows_check.py
+uv run --with "fastmcp==4.2.11" python windows_check.py
 ```
 
 Every check line starts with PASS, FAIL, WARN or INFO. This is a clean run on Linux, so the first lines and the list of optional tools differ on your computer. On Windows, the pywin32 line should say PASS, because the SDK installs that package there.
@@ -7494,7 +7192,7 @@ Every run in this course used version 2.3.0 ([PyPI page](https://pypi.org/projec
 
 ### What was run and what was not
 
-Everything that was run was run on one Linux machine with Python 3.13.18, mcp 2.3.0, pytest 9.2.0 and uv 0.11.32 (plus anthropic 2.19.0 for the Module 8 loop), and the Claude Code commands in Module 6 on Claude Code 2.1.341. Output shown in a module came from a real run unless that module says otherwise. These were not run:
+Everything that was run was run on one Linux machine with Python 3.13.18, FastMCP 4.2.11 (MCP SDK 2.3.0), pytest 9.2.0 and uv 0.11.32 (plus anthropic 2.19.0 for the Module 8 loop), and the Claude Code commands in Module 6 on Claude Code 2.1.341. Output shown in a module came from a real run unless that module says otherwise. These were not run:
 
 - The MCP Inspector in Appendix A.6: its command lines are copied from its documentation.
 - `mcp-publisher`, PyPI uploads and registry API calls (Modules 12 and 13), and the npm, MCPB and remote registry entries (Module 12).

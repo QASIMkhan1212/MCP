@@ -1,6 +1,6 @@
 # Module 10: Security
 
-*FastMCP 3.x edition · Module 10 of 13*
+*FastMCP 4.x edition · Module 10 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-10-security)
 

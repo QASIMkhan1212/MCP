@@ -111,7 +111,7 @@ def fingerprint(tool) -> str:
 
 
 async def snapshot(client: Client) -> dict[str, str]:
-    return {tool.name: fingerprint(tool) for tool in (await client.list_tools()).tools}
+    return {tool.name: fingerprint(tool) for tool in await client.list_tools()}
 
 
 def diff(approved: dict[str, str], current: dict[str, str]) -> dict[str, list[str]]:
@@ -193,7 +193,7 @@ async def test_a_file_inside_the_workspace_can_be_read(client):
 @pytest.mark.anyio
 @pytest.mark.parametrize("path", ["../secret.txt", "sub/../../secret.txt", "/etc/passwd", "C:/Windows/win.ini"])
 async def test_paths_that_leave_the_workspace_are_refused(client, path):
-    result = await client.call_tool("read_file", {"path": path})
+    result = await client.call_tool("read_file", {"path": path}, raise_on_error=False)
     assert result.is_error
     assert "TOP SECRET" not in result.content[0].text
     assert "outside the workspace" in result.content[0].text
@@ -201,7 +201,7 @@ async def test_paths_that_leave_the_workspace_are_refused(client, path):
 
 @pytest.mark.anyio
 async def test_the_fetch_tool_cannot_reach_a_site_on_this_machine(client, internal_site):
-    result = await client.call_tool("fetch_url", {"url": internal_site + "/admin"})
+    result = await client.call_tool("fetch_url", {"url": internal_site + "/admin"}, raise_on_error=False)
     assert result.is_error
     assert "INTERNAL ADMIN PANEL" not in result.content[0].text
 
@@ -212,7 +212,7 @@ async def test_the_fetch_tool_cannot_reach_a_site_on_this_machine(client, intern
     "http://10.0.0.5/", "http://192.168.1.1/", "http://2130706433/", "http://0x7f000001/", "file:///etc/passwd", "ftp://example.com/",
 ])
 async def test_internal_and_odd_addresses_are_refused_before_any_request(client, url):
-    result = await client.call_tool("fetch_url", {"url": url})
+    result = await client.call_tool("fetch_url", {"url": url}, raise_on_error=False)
     assert result.is_error
     assert "not on the public internet" in result.content[0].text or "Only http" in result.content[0].text or "does not resolve" in result.content[0].text
 
@@ -220,7 +220,7 @@ async def test_internal_and_odd_addresses_are_refused_before_any_request(client,
 @pytest.mark.anyio
 async def test_redirects_are_not_followed(client, internal_site, monkeypatch):
     monkeypatch.setattr(workspace_server, "check_public_url", lambda url: url)  # pretend the site is public
-    result = await client.call_tool("fetch_url", {"url": internal_site + "/redirect"})
+    result = await client.call_tool("fetch_url", {"url": internal_site + "/redirect"}, raise_on_error=False)
     assert result.is_error
     assert "redirect" in result.content[0].text
 
@@ -228,7 +228,7 @@ async def test_redirects_are_not_followed(client, internal_site, monkeypatch):
 @pytest.mark.anyio
 async def test_a_file_name_is_never_run_as_a_shell_command(client, folder):
     payload = "ok.py & echo hacked > hacked.txt"
-    result = await client.call_tool("check_python_syntax", {"path": payload})
+    result = await client.call_tool("check_python_syntax", {"path": payload}, raise_on_error=False)
     assert result.is_error
     assert not (folder / "hacked.txt").exists()
 

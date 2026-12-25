@@ -5,7 +5,7 @@ This repository provides two complete editions of the same MCP course:
 | Edition | Implementation style | Start here |
 | --- | --- | --- |
 | **MCP Python SDK** | `MCPServer` class and official SDK APIs | [Read the edition](editions/mcp-python-sdk/README.md) |
-| **FastMCP 3.x** | FastMCP decorators and client helpers | [Read the edition](editions/fastmcp/README.md) |
+| **FastMCP 4.x** | FastMCP decorators and client helpers | [Read the edition](editions/fastmcp/README.md) |
 
 Both editions cover MCP architecture, transports, server features, authorization, security, design, publishing, and the Deadline Desk capstone.
 

@@ -1,6 +1,6 @@
 # Module 02: Architecture and the protocol on the wire
 
-*FastMCP 3.x edition · Module 2 of 13*
+*FastMCP 4.x edition · Module 2 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-2-architecture-and-the-protocol-on-the-wire)
 

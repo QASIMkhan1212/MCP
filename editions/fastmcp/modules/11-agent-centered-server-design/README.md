@@ -1,6 +1,6 @@
 # Module 11: Designing servers that agents use well
 
-*FastMCP 3.x edition · Module 11 of 13*
+*FastMCP 4.x edition · Module 11 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-11-designing-servers-that-agents-use-well)
 

@@ -204,7 +204,7 @@ async def main() -> None:
             ("orders_find", {"customer_name": "Alise Khan"}),
             ("orders_get", {"order_number": "ORD-1006"}),
         ]:
-            result = await designed.call_tool(tool, args)
+            result = await designed.call_tool(tool, args, raise_on_error=False)
             print(f"DESIGNED {tool} {args}  (is_error={result.is_error})")
             print(flatten(result), "\n")
 
@@ -283,7 +283,7 @@ class Metered:
         return await self.client.list_tools()
 
     async def call_tool(self, name, arguments):
-        result = await self.client.call_tool(name, arguments)
+        result = await self.client.call_tool(name, arguments, raise_on_error=False)
         self.calls.append((name, len(flatten(result))))
         return result
 
@@ -330,7 +330,7 @@ async def measure(server, plan: Callable[[Metered], Awaitable]):
     async with Client(server) as client:
         metered = Metered(client)
         answer = await plan(metered)
-        definitions = len(json.dumps([t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in (await client.list_tools()).tools]))
+        definitions = len(json.dumps([t.model_dump(mode="json", by_alias=True, exclude_none=True) for t in await client.list_tools()]))
     return answer, metered.calls, definitions
 
 
@@ -412,21 +412,21 @@ async def test_a_broad_search_is_cut_short_and_says_how_to_narrow_it(client):
 
 @pytest.mark.anyio
 async def test_a_misspelt_name_comes_back_with_a_suggestion(client):
-    result = await client.call_tool("orders_find", {"customer_name": "Alise Khan"})
+    result = await client.call_tool("orders_find", {"customer_name": "Alise Khan"}, raise_on_error=False)
     assert result.is_error
     assert "Did you mean: Alice Khan" in flatten(result)
 
 
 @pytest.mark.anyio
 async def test_a_bad_date_comes_back_with_an_example(client):
-    result = await client.call_tool("orders_find", {"since": "last week"})
+    result = await client.call_tool("orders_find", {"since": "last week"}, raise_on_error=False)
     assert result.is_error
     assert "YYYY-MM-DD" in flatten(result)
 
 
 @pytest.mark.anyio
 async def test_an_unknown_order_number_points_to_the_search_tool(client):
-    result = await client.call_tool("orders_get", {"order_number": "1001"})
+    result = await client.call_tool("orders_get", {"order_number": "1001"}, raise_on_error=False)
     assert result.is_error
     assert "orders_find" in flatten(result)
 
@@ -440,7 +440,7 @@ async def test_the_model_is_never_shown_an_internal_identifier(client):
 
 @pytest.mark.anyio
 async def test_every_parameter_and_tool_explains_itself(client):
-    for tool in (await client.list_tools()).tools:
+    for tool in await client.list_tools():
         assert tool.description, tool.name
         for name, schema in tool.input_schema["properties"].items():
             assert schema.get("description"), f"{tool.name}.{name} has no description"

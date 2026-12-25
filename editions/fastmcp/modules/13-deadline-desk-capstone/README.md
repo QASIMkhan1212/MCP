@@ -1,6 +1,6 @@
 # Module 13: Capstone, build and ship Deadline Desk
 
-*FastMCP 3.x edition · Module 13 of 13*
+*FastMCP 4.x edition · Module 13 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-13-capstone-build-and-ship-deadline-desk)
 

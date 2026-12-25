@@ -7,7 +7,7 @@ Thank you for helping improve this repository.
 The repository has two edition folders:
 
 - `editions/mcp-python-sdk/` for the official MCP Python SDK course
-- `editions/fastmcp/` for the FastMCP 3.x course
+- `editions/fastmcp/` for the FastMCP 4.x course
 
 Keep module numbering and protocol concepts aligned across editions.
 

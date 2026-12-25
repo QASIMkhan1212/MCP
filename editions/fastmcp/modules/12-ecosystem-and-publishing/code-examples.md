@@ -49,7 +49,7 @@ version = "0.1.0"
 description = "An MCP server that keeps short notes in a local SQLite file."
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["fastmcp>=3,<4"]
+dependencies = ["fastmcp>=4.2.11,<5"]
 
 [project.scripts]
 notebook-mcp = "notebook_fastmcp:main"
@@ -257,7 +257,7 @@ async def main(wheel: str) -> None:
         )
         async with Client(server) as client:
             tools = await client.list_tools()
-            print("tools:", [tool.name for tool in tools.tools])
+            print("tools:", [tool.name for tool in tools])
             result = await client.call_tool("add_note", {"text": "installed from the wheel"})
             print("add_note ->", result.content[0].text)
         print("database file created:", database.exists())
@@ -412,7 +412,7 @@ PROBLEM: README mcp-name 'io.github.your-github-username/notebook' does not matc
 - Source paragraph 2099, span 4: `notebook-mcp`
 - Source paragraph 2099, span 5: `main`
 - Source paragraph 2099, span 6: `uvx notebook-mcp`
-- Source paragraph 2099, span 7: `fastmcp>=3,<4`
+- Source paragraph 2099, span 7: `fastmcp>=4.2.11,<5`
 - Source paragraph 2099, span 8: `your-github-username`
 - Source paragraph 2100, span 1: `server.json`
 - Source paragraph 2102, span 1: `name`

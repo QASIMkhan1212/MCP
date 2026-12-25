@@ -1,6 +1,6 @@
 # FastMCP Edition
 
-This is a FastMCP-specific edition of the MCP course. It keeps the protocol and architecture lessons from the original course and replaces SDK implementation details with FastMCP 3.x APIs.
+This is a FastMCP-specific edition of the MCP course. It keeps the protocol and architecture lessons from the original course and replaces SDK implementation details with FastMCP 4.x APIs.
 
 ## Read the edition
 

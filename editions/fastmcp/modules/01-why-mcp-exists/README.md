@@ -1,6 +1,6 @@
 # Module 01: Why MCP exists
 
-*FastMCP 3.x edition · Module 1 of 13*
+*FastMCP 4.x edition · Module 1 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-1-why-mcp-exists)
 

@@ -1,6 +1,6 @@
 # Module 03: Server features: tools, resources and prompts
 
-*FastMCP 3.x edition · Module 3 of 13*
+*FastMCP 4.x edition · Module 3 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-3-server-features-tools-resources-and-prompts)
 

@@ -1,6 +1,6 @@
 # Module 09: Remote servers and authorization
 
-*FastMCP 3.x edition · Module 9 of 13*
+*FastMCP 4.x edition · Module 9 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-9-remote-servers-and-authorization)
 

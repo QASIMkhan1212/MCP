@@ -1,6 +1,6 @@
 # Module 07: Build a real Python server
 
-*FastMCP 3.x edition · Module 7 of 13*
+*FastMCP 4.x edition · Module 7 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-7-build-a-real-python-server)
 

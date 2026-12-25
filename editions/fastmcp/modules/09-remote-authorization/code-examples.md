@@ -10,13 +10,10 @@ Block excerpts preserve their line breaks; inline code is listed separately. Fra
 ```python
 import time
 
-from pydantic import AnyHttpUrl
-
 from fastmcp import FastMCP
-from fastmcp.auth.middleware.auth_context import get_access_token
-from fastmcp.auth.provider import AccessToken, TokenVerifier
-from fastmcp.auth.settings import AuthSettings
 from fastmcp.exceptions import ToolError
+from fastmcp.server.auth import AccessToken, TokenVerifier
+from fastmcp.server.dependencies import get_access_token
 
 RESOURCE = "http://127.0.0.1:8000/mcp"
 
@@ -31,25 +28,21 @@ KNOWN_TOKENS = {
 
 
 class StaticTokenVerifier(TokenVerifier):
+    def __init__(self) -> None:
+        super().__init__(required_scopes=["notes:read"])
+
     async def verify_token(self, token: str) -> AccessToken | None:
         found = KNOWN_TOKENS.get(token)
         if found is None:
             return None
         if found.expires_at is not None and found.expires_at < time.time():
             return None
+        if found.resource != RESOURCE:
+            return None
         return found
 
 
-mcp = FastMCP(
-    "SecureNotes",
-    token_verifier=StaticTokenVerifier(),
-    auth=AuthSettings(
-        issuer_url=AnyHttpUrl("https://auth.example.com"),
-        resource_server_url=AnyHttpUrl(RESOURCE),
-        required_scopes=["notes:read"],
-        validate_token_resource=True,
-    ),
-)
+mcp = FastMCP("SecureNotes", auth=StaticTokenVerifier())
 
 NOTES = ["Buy milk", "Ship the release"]
 
@@ -184,10 +177,9 @@ HTTP 421 Invalid Host header
 
 ```python
 import anyio
-import httpx2
 
 from fastmcp import Client
-from mcp.client.streamable_http import streamable_http_client
+from fastmcp.client.transports import StreamableHttpTransport
 
 URL = "http://127.0.0.1:8000/mcp"
 
@@ -202,26 +194,28 @@ def leaves(error: BaseException):
 
 async def run(label: str, token: str) -> None:
     print(f"--- {label}")
-    async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {token}"}, timeout=httpx2.Timeout(30.0, read=300.0)) as http:
-        async with Client(streamable_http_client(URL, http_client=http)) as client:
-            print("protocol:", client.protocol_version)
-            who = await client.call_tool("whoami", {})
-            print("whoami ->", who.content[0].text)
-            added = await client.call_tool("add_note", {"text": "written over HTTP"})
-            print("add_note -> is_error:", added.is_error, "|", added.content[0].text)
+    transport = StreamableHttpTransport(
+        URL,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    async with Client(transport) as client:
+        print("protocol:", client.protocol_version)
+        who = await client.call_tool("whoami", {})
+        print("whoami ->", who.content[0].text)
+        added = await client.call_tool("add_note", {"text": "written over HTTP"}, raise_on_error=False)
+        print("add_note -> is_error:", added.is_error, "|", added.content[0].text)
 
 
 async def main() -> None:
     await run("read-only token", "read-token")
     await run("read and write token", "write-token")
     print("--- no token at all")
-    async with httpx2.AsyncClient() as http:
-        try:
-            async with Client(streamable_http_client(URL, http_client=http)) as client:
-                await client.list_tools()
-        except BaseException as error:
-            for leaf in leaves(error):
-                print(type(leaf).__name__, "->", leaf)
+    try:
+        async with Client(StreamableHttpTransport(URL)) as client:
+            await client.list_tools()
+    except BaseException as error:
+        for leaf in leaves(error):
+            print(type(leaf).__name__, "->", leaf)
 
 anyio.run(main)
 ```
@@ -253,7 +247,6 @@ tools: ['list_notes', 'add_note', 'whoami']
 
 ```python
 from fastmcp import FastMCP
-from fastmcp.transport_security import TransportSecuritySettings
 
 mcp = FastMCP("Notes")
 
@@ -264,11 +257,11 @@ def add_note(text: str) -> str:
     return f"Saved: {text}"
 
 
-security = TransportSecuritySettings(
+app = mcp.http_app(
+    host_origin_protection=True,
     allowed_hosts=["mcp.example.com", "mcp.example.com:*"],
     allowed_origins=["https://app.example.com"],
 )
-app = mcp.streamable_http_app(transport_security=security)
 ```
 
 ### Excerpt 08 (source paragraph 1401)
@@ -408,7 +401,7 @@ async def main() -> None:
     async with httpx2.AsyncClient(auth=oauth, timeout=httpx2.Timeout(30.0, read=300.0), event_hooks=hooks) as http:
         async with Client(streamable_http_client(SERVER, http_client=http)) as client:
             print("\nconnected, protocol", client.protocol_version)
-            print("tools:", [t.name for t in (await client.list_tools()).tools])
+            print("tools:", [t.name for t in await client.list_tools()])
             result = await client.call_tool("get_time", {})
             print("get_time keys:", sorted(result.structured_content))
     token = storage.tokens
@@ -524,7 +517,7 @@ FAILED: mcp.client.auth.exceptions.OAuthFlowError -> Authorization response iss 
 - Source paragraph 1352, span 6: `403`
 - Source paragraph 1354, span 1: `127.0.0.1`
 - Source paragraph 1359, span 1: `421 Invalid Host header`
-- Source paragraph 1360, span 1: `transport_security=TransportSecuritySettings(allowed_hosts=[...], allowed_origins=[...])`
+- Source paragraph 1360, span 1: `mcp.http_app(host_origin_protection=True, allowed_hosts=[...], allowed_origins=[...])`
 - Source paragraph 1362, span 1: `http://`
 - Source paragraph 1363, span 1: `--proxy-headers`
 - Source paragraph 1363, span 2: `--forwarded-allow-ips`
@@ -539,22 +532,20 @@ FAILED: mcp.client.auth.exceptions.OAuthFlowError -> Authorization response iss 
 - Source paragraph 1378, span 1: `token_verifier`
 - Source paragraph 1378, span 2: `AccessToken`
 - Source paragraph 1378, span 3: `None`
-- Source paragraph 1378, span 4: `AuthSettings`
-- Source paragraph 1378, span 5: `issuer_url`
-- Source paragraph 1378, span 6: `resource_server_url`
-- Source paragraph 1378, span 7: `required_scopes`
-- Source paragraph 1378, span 8: `validate_token_resource=True`
-- Source paragraph 1378, span 9: `resource`
-- Source paragraph 1378, span 10: `get_access_token()`
-- Source paragraph 1378, span 11: `whoami`
-- Source paragraph 1378, span 12: `NOTES`
-- Source paragraph 1378, span 13: `token.subject`
+- Source paragraph 1378, span 4: `TokenVerifier`
+- Source paragraph 1378, span 5: `verify_token`
+- Source paragraph 1378, span 6: `required_scopes`
+- Source paragraph 1378, span 7: `resource`
+- Source paragraph 1378, span 8: `get_access_token()`
+- Source paragraph 1378, span 9: `whoami`
+- Source paragraph 1378, span 10: `NOTES`
+- Source paragraph 1378, span 11: `token.subject`
 - Source paragraph 1379, span 1: `uv run python secure_notes.py`
 - Source paragraph 1379, span 2: `http://127.0.0.1:8000/mcp`
 - Source paragraph 1380, span 1: `probe_auth.py`
 - Source paragraph 1380, span 2: `uv run python probe_auth.py`
 - Source paragraph 1385, span 1: `resource_metadata`
-- Source paragraph 1385, span 2: `AuthSettings`
+- Source paragraph 1385, span 2: `MCP SDK demo server auth settings`
 - Source paragraph 1390, span 1: `client_auth.py`
 - Source paragraph 1390, span 2: `httpx2.AsyncClient`
 - Source paragraph 1390, span 3: `headers=`
@@ -562,7 +553,7 @@ FAILED: mcp.client.auth.exceptions.OAuthFlowError -> Authorization response iss 
 - Source paragraph 1394, span 2: `MCPError`
 - Source paragraph 1394, span 3: `async with`
 - Source paragraph 1394, span 4: `probe_auth.py`
-- Source paragraph 1395, span 1: `validate_token_resource=True`
+- Source paragraph 1395, span 1: `verify_token resource check`
 - Source paragraph 1395, span 2: `False`
 - Source paragraph 1395, span 3: `secure_notes.py`
 - Source paragraph 1395, span 4: `probe_auth.py`
@@ -620,5 +611,5 @@ FAILED: mcp.client.auth.exceptions.OAuthFlowError -> Authorization response iss 
 - Source paragraph 1439, span 2: `iss`
 - Source paragraph 1439, span 3: `OAuthFlowError`
 - Source paragraph 1440, span 1: `421 Invalid Host header`
-- Source paragraph 1440, span 2: `transport_security=TransportSecuritySettings(allowed_hosts=[...], allowed_origins=[...])`
+- Source paragraph 1440, span 2: `mcp.http_app(host_origin_protection=True, allowed_hosts=[...], allowed_origins=[...])`
 - Source paragraph 1440, span 3: `RequestStateSecurity`

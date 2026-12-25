@@ -1,6 +1,6 @@
 # Module 08: Build a client and an agent loop
 
-*FastMCP 3.x edition · Module 8 of 13*
+*FastMCP 4.x edition · Module 8 of 13*
 
 [Read this module in the FastMCP course](../../course.md#module-8-build-a-client-and-an-agent-loop)
 
