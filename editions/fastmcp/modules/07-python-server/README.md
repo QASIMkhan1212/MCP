@@ -14,7 +14,7 @@ The bookshop in Lab 3 kept its data in a Python dictionary, which is perfect for
 
 ## What you will learn
 
-- create a Python MCP project with uv and pin the SDK version;
+- create a Python MCP project with uv and pin the FastMCP version;
 - open and close shared resources with a lifespan, and reach them from a tool through the `Context`;
 - tell the three ways a tool can fail apart, and choose which one you want;
 - log from a stdio server without breaking the protocol stream;
