@@ -2,6 +2,11 @@
 
 A complete, hands-on learning repository for the **Model Context Protocol (MCP)**. The course progresses from protocol fundamentals to secure Python servers, MCP clients, remote authorization, security, design, publishing, and a production-style capstone.
 
+## Choose an edition
+
+- **[FastMCP 3.x edition](fastmcp/)** — the same course with FastMCP decorators, clients, lifespan, transport, testing, and packaging APIs
+- **MCP Python SDK edition** — the original implementation-based course below
+
 ## Start here
 
 - **[Read the complete course](docs/MCP_Course.md)** — 13 modules, hands-on labs, quizzes, diagrams, and source references
