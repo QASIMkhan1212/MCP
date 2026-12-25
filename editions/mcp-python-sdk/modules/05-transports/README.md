@@ -21,6 +21,10 @@ Until now the lessons ran over stdio or in memory and you never had to think abo
 
 [Lab 5: See the bytes](../../docs/MCP_Course.md#lab-5-see-the-bytes)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse this module's extracted examples](code-examples.md). The inventory contains **8 block excerpts** and **80 inline code spans**; snippets are retained as course examples and may not all run independently.

@@ -22,6 +22,10 @@ The lab builds the same small shop server twice. One version wraps a web API the
 
 [Lab 11: One shop, two designs](../../docs/MCP_Course.md#lab-11-one-shop-two-designs)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse this module's extracted examples](code-examples.md). The inventory contains **15 block excerpts** and **101 inline code spans**; snippets are retained as course examples and may not all run independently.

@@ -26,6 +26,10 @@ A server offers three kinds of things to an AI application: tools, resources and
 
 [Lab 3: Build and probe a bookshop server](../../course.md#lab-3-build-and-probe-a-bookshop-server)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse the FastMCP-adapted examples](code-examples.md). The inventory contains **12 block excerpts** and **265 inline code spans**; snippets may need the setup and context described in the course.

@@ -23,6 +23,10 @@ MCP is an open standard that lets any AI application connect to any tool or data
 
 [Exercise: map a tool you use to MCP roles](../../course.md#exercise-map-a-tool-you-use-to-mcp-roles)
 
+## Python source files
+
+This module has no standalone Python source files; its examples are conceptual.
+
 ## Code inventory
 
 [Browse the FastMCP-adapted examples](code-examples.md). The inventory contains **0 block excerpts** and **5 inline code spans**; snippets may need the setup and context described in the course.

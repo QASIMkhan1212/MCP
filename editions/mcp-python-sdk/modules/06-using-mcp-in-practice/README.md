@@ -23,6 +23,10 @@ Connecting is always the same act. You tell the host how to reach the server: a 
 
 [Lab 6: Connect your bookshop to a real host](../../docs/MCP_Course.md#lab-6-connect-your-bookshop-to-a-real-host)
 
+## Python source files
+
+This module has no standalone Python source files; its examples are host configuration and protocol usage.
+
 ## Code inventory
 
 [Browse this module's extracted examples](code-examples.md). The inventory contains **14 block excerpts** and **71 inline code spans**; snippets are retained as course examples and may not all run independently.

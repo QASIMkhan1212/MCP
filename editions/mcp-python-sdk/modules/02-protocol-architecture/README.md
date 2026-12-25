@@ -20,6 +20,10 @@ MCP connects a host application to servers through one client per server, and th
 
 [Lab 2: Run a handshake by hand](../../docs/MCP_Course.md#lab-2-run-a-handshake-by-hand)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse this module's extracted examples](code-examples.md). The inventory contains **10 block excerpts** and **123 inline code spans**; snippets are retained as course examples and may not all run independently.

@@ -24,6 +24,10 @@ MCP connects a host application to servers through one client per server, and th
 
 [Lab 2: Run a handshake by hand](../../course.md#lab-2-run-a-handshake-by-hand)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse the FastMCP-adapted examples](code-examples.md). The inventory contains **10 block excerpts** and **123 inline code spans**; snippets may need the setup and context described in the course.

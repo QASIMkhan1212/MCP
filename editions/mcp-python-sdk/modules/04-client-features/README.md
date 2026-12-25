@@ -27,6 +27,10 @@ The idea to hold onto is how a server asks. Before 2026-07-28 it sent a request 
 
 [Lab 4: A checkout that asks before spending](../../docs/MCP_Course.md#lab-4-a-checkout-that-asks-before-spending)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse this module's extracted examples](code-examples.md). The inventory contains **13 block excerpts** and **143 inline code spans**; snippets are retained as course examples and may not all run independently.

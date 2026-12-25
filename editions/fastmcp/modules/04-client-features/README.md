@@ -31,6 +31,10 @@ The idea to hold onto is how a server asks. Before 2026-07-28 it sent a request 
 
 [Lab 4: A checkout that asks before spending](../../course.md#lab-4-a-checkout-that-asks-before-spending)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse the FastMCP 4.2 examples](code-examples.md). The inventory contains the validated elicitation server and FastMCP client used in the course lab.

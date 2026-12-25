@@ -1,0 +1,20 @@
+[project]
+name = "deadline-desk"
+version = "0.1.0"
+description = "An MCP server for course deadlines."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["fastmcp==4.2.11"]
+
+[project.scripts]
+deadline-desk = "deadline_desk.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "anyio"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

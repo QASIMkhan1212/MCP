@@ -27,6 +27,10 @@ MCP answers with OAuth 2.1, the same family of standards that lets you sign in t
 
 [Lab 9: Protect a server, attack it, then watch a real sign-in](../../course.md#lab-9-protect-a-server-attack-it-then-watch-a-real-sign-in)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse the FastMCP-adapted examples](code-examples.md). The inventory contains **16 block excerpts** and **141 inline code spans**; snippets may need the setup and context described in the course.

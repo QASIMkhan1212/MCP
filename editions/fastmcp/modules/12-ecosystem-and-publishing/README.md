@@ -28,6 +28,10 @@ Two kinds of source appear here, and the text keeps them apart. Official sources
 
 [Lab 12: Make the notebook server ready to publish](../../course.md#lab-12-make-the-notebook-server-ready-to-publish)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse the FastMCP-adapted examples](code-examples.md). The inventory contains **22 block excerpts** and **149 inline code spans**; snippets may need the setup and context described in the course.

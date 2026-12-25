@@ -23,6 +23,10 @@ Twelve modules gave you the parts: the protocol, tools, resources and prompts, t
 
 [Lab 13: Build, break and ship Deadline Desk](../../docs/MCP_Course.md#lab-13-build-break-and-ship-deadline-desk)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains the Python server, acceptance tests, and a pinned tool snapshot. From that folder, run `uv run pytest -q`.
+
 ## Code inventory
 
 [Browse this module's extracted examples](code-examples.md). The inventory contains **60 block excerpts** and **527 inline code spans**; snippets are retained as course examples and may not all run independently.

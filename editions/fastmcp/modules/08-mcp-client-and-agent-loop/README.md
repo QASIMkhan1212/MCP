@@ -26,6 +26,10 @@ There is also a shortcut where Anthropic's API connects to a server for you. You
 
 [Lab 8: Your own agent host](../../course.md#lab-8-your-own-agent-host)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse the FastMCP-adapted examples](code-examples.md). The inventory contains **10 block excerpts** and **97 inline code spans**; snippets may need the setup and context described in the course.

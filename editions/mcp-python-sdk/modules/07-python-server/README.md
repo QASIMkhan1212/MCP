@@ -21,6 +21,10 @@ The bookshop in Lab 3 kept its data in a Python dictionary, which is perfect for
 
 [Lab 7: A notebook server with tests](../../docs/MCP_Course.md#lab-7-a-notebook-server-with-tests)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse this module's extracted examples](code-examples.md). The inventory contains **12 block excerpts** and **87 inline code spans**; snippets are retained as course examples and may not all run independently.

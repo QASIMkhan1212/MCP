@@ -22,6 +22,10 @@ The lab builds a small server with four classic holes closed and a test proving 
 
 [Lab 10: Four holes, four tests](../../docs/MCP_Course.md#lab-10-four-holes-four-tests)
 
+## Extracted Python files
+
+The [`examples/`](examples/) folder contains this module's Python source files and tests. Follow the full course for dependency setup and for scripts that need a local service or API credentials.
+
 ## Code inventory
 
 [Browse this module's extracted examples](code-examples.md). The inventory contains **11 block excerpts** and **55 inline code spans**; snippets are retained as course examples and may not all run independently.
