@@ -8,9 +8,3 @@ Block excerpts preserve their line breaks; inline code is listed separately. Fra
 No block-style code excerpts appear in this module; see inline code below.
 
 ## Inline code
-
-- Source paragraph 0104, span 1: `get_weather`
-- Source paragraph 0104, span 2: `city`
-- Source paragraph 0104, span 3: `Paris`
-- Source paragraph 0178, span 1: `initialize`
-- Source paragraph 0196, span 1: `initialize`

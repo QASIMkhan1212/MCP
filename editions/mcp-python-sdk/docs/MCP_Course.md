@@ -6759,7 +6759,7 @@ async def test_divide_by_zero_is_a_readable_error(client):
 
 Leave the mark off and pytest does not know how to run an async test. The test fails with this message instead of running:
 
-```python
+```text
 async def functions are not natively supported.
 You need to install a suitable plugin for your async framework, for example:
   - anyio

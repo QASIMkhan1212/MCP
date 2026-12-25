@@ -6755,9 +6755,9 @@ from pathlib import Path
 try:
     import anyio
     from fastmcp import Client
-from fastmcp.client.transports import StdioTransport
+    from fastmcp.client.transports import StdioTransport
 except ImportError:
-    sys.exit('The mcp package is missing. Run: uv run --with "fastmcp==4.2.11" python windows_check.py')
+    sys.exit('The fastmcp package is missing. Run: uv run --with "fastmcp==4.2.11" python windows_check.py')
 
 # Urdu "kitab", an accented letter and plain English, written as escapes so this file stays ASCII.
 SAMPLE = "salaam \u06a9\u062a\u0627\u0628 caf\u00e9"
@@ -6821,8 +6821,8 @@ def python_version():
 
 
 def mcp_version():
-    found = version("mcp")
-    return ("PASS", found) if found.startswith("2.") else ("WARN", f"{found}; the course was written for 2.3.0")
+    found = version("fastmcp")
+    return ("PASS", found) if found.startswith("4.") else ("WARN", f"{found}; the course was written for 4.2.11")
 
 
 def uv_on_path():
@@ -6968,7 +6968,7 @@ async def main():
         report("INFO", f"optional tool {tool}", found or "not found (only some modules need it)")
 
     check("Python is 3.10 or newer", python_version)
-    check("mcp package version", mcp_version)
+    check("fastmcp package version", mcp_version)
     check("uv is on PATH", uv_on_path)
     check("pywin32 (needed by the SDK on Windows)", pywin32_present)
     check("console can show non-ASCII letters", console_shows_unicode)
@@ -7017,7 +7017,7 @@ INFO optional tool claude - not found (only some modules need it)
 INFO optional tool git - /usr/bin/git
 INFO optional tool curl - /usr/bin/curl
 PASS Python is 3.10 or newer - Python 3.13.18
-PASS mcp package version - 2.3.0
+PASS fastmcp package version - 4.2.11
 PASS uv is on PATH - uv 0.11.32 (x86_64-unknown-linux-gnu) at /root/.local/bin/uv
 INFO pywin32 (needed by the SDK on Windows) - not Windows, so not needed
 PASS console can show non-ASCII letters - the console encoding (utf-8) can show Urdu and accented letters
