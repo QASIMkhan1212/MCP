@@ -2,6 +2,15 @@
 
 Thank you for helping improve this repository.
 
+## Repository layout
+
+The repository has two edition folders:
+
+- `editions/mcp-python-sdk/` for the official MCP Python SDK course
+- `editions/fastmcp/` for the FastMCP 3.x course
+
+Keep module numbering and protocol concepts aligned across editions.
+
 ## Before editing
 
 - Keep changes focused on one module or one repository-level issue.
@@ -15,7 +24,7 @@ The authoritative source is the supplied DOCX. When correcting the Markdown edit
 
 1. Make the same change in the corresponding module guide or code inventory where applicable.
 2. Preserve code block boundaries and language labels.
-3. Keep diagrams in `docs/assets/` and update relative image paths.
+3. Keep diagrams in `editions/mcp-python-sdk/docs/assets/` and update relative image paths.
 4. Use descriptive headings and complete sentences.
 
 ## Editing module code inventories
