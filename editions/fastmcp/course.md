@@ -2,7 +2,7 @@
 
 > **FastMCP edition.** This variant uses the FastMCP 3.x Python framework. The protocol concepts, labs, diagrams, and MCP 2026-07-28 foundations remain, while server creation, decorators, clients, lifespan, transport, testing, and packaging examples use FastMCP APIs.
 >
-> Use the [module guides](modules/module-01/) for concise navigation and the [runnable Hello example](examples/hello/) for a verified starting project.
+> Use the [module guides](modules/01-why-mcp-exists/) for concise navigation and the [runnable Hello example](examples/hello/) for a verified starting project.
 
 
 

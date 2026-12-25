@@ -6,7 +6,7 @@ This is a FastMCP-specific edition of the MCP course. It keeps the protocol and 
 
 - [Full FastMCP course](course.md)
 - [Runnable Hello example](examples/hello/README.md)
-- [Original MCP SDK edition](../../README.md)
+- [Original MCP SDK edition](../mcp-python-sdk/README.md)
 - [Original DOCX source](../mcp-python-sdk/docs/source/MCP_Course.docx)
 - [Conversion and adaptation notes](CONVERSION_NOTES.md)
 
@@ -14,19 +14,19 @@ This is a FastMCP-specific edition of the MCP course. It keeps the protocol and 
 
 | Module | FastMCP guide |
 | --- | --- |
-| 01 | [Module 01](modules/module-01/) |
-| 02 | [Module 02](modules/module-02/) |
-| 03 | [Module 03](modules/module-03/) |
-| 04 | [Module 04](modules/module-04/) |
-| 05 | [Module 05](modules/module-05/) |
-| 06 | [Module 06](modules/module-06/) |
-| 07 | [Module 07](modules/module-07/) |
-| 08 | [Module 08](modules/module-08/) |
-| 09 | [Module 09](modules/module-09/) |
-| 10 | [Module 10](modules/module-10/) |
-| 11 | [Module 11](modules/module-11/) |
-| 12 | [Module 12](modules/module-12/) |
-| 13 | [Module 13](modules/module-13/) |
+| 01 — Why MCP exists | [Module guide](modules/01-why-mcp-exists/) |
+| 02 — Protocol architecture | [Module guide](modules/02-protocol-architecture/) |
+| 03 — Server features | [Module guide](modules/03-server-features/) |
+| 04 — Client features | [Module guide](modules/04-client-features/) |
+| 05 — Transports | [Module guide](modules/05-transports/) |
+| 06 — Using MCP in practice | [Module guide](modules/06-using-mcp-in-practice/) |
+| 07 — Python server | [Module guide](modules/07-python-server/) |
+| 08 — MCP client and agent loop | [Module guide](modules/08-mcp-client-and-agent-loop/) |
+| 09 — Remote authorization | [Module guide](modules/09-remote-authorization/) |
+| 10 — Security | [Module guide](modules/10-security/) |
+| 11 — Agent-centered server design | [Module guide](modules/11-agent-centered-server-design/) |
+| 12 — Ecosystem and publishing | [Module guide](modules/12-ecosystem-and-publishing/) |
+| 13 — Deadline Desk capstone | [Module guide](modules/13-deadline-desk-capstone/) |
 
 ## Framework differences
 

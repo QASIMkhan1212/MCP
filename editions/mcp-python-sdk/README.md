@@ -12,18 +12,18 @@ This edition teaches MCP with the official Python SDK 2.x `MCPServer` API.
 
 | Module | Topic |
 | ---: | --- |
-| [01](modules/module-01/) | Why MCP exists |
-| [02](modules/module-02/) | Protocol architecture |
-| [03](modules/module-03/) | Server features |
-| [04](modules/module-04/) | Client features |
-| [05](modules/module-05/) | Transports |
-| [06](modules/module-06/) | MCP in practice |
-| [07](modules/module-07/) | Python server |
-| [08](modules/module-08/) | MCP client |
-| [09](modules/module-09/) | Remote authorization |
-| [10](modules/module-10/) | Security |
-| [11](modules/module-11/) | Server design |
-| [12](modules/module-12/) | Ecosystem and publishing |
-| [13](modules/module-13/) | Deadline Desk capstone |
+| [01 — Why MCP exists](modules/01-why-mcp-exists/) | Why MCP exists |
+| [02 — Protocol architecture](modules/02-protocol-architecture/) | Protocol architecture |
+| [03 — Server features](modules/03-server-features/) | Tools, resources, and prompts |
+| [04 — Client features](modules/04-client-features/) | Elicitation and client capabilities |
+| [05 — Transports](modules/05-transports/) | stdio and Streamable HTTP |
+| [06 — Using MCP in practice](modules/06-using-mcp-in-practice/) | Hosts, connectors, and configuration |
+| [07 — Python server](modules/07-python-server/) | Build a tested server |
+| [08 — MCP client and agent loop](modules/08-mcp-client-and-agent-loop/) | Build a host and tool loop |
+| [09 — Remote authorization](modules/09-remote-authorization/) | OAuth and protected servers |
+| [10 — Security](modules/10-security/) | Threats and defensive testing |
+| [11 — Agent-centered server design](modules/11-agent-centered-server-design/) | Tool contracts and evaluation |
+| [12 — Ecosystem and publishing](modules/12-ecosystem-and-publishing/) | Governance, registry, and releases |
+| [13 — Deadline Desk capstone](modules/13-deadline-desk-capstone/) | Build, test, and ship |
 
 The other implementation edition is available in [`../fastmcp/`](../fastmcp/).
