@@ -1514,8 +1514,3 @@ PASS urllib talks to localhost - urllib reached the local server directly
 PowerShell:      $env:NO_PROXY = "127.0.0.1,localhost"
 Command Prompt:  set NO_PROXY=127.0.0.1,localhost
 ```
-
-## Inline code
-
-- Source paragraph 2618, span 1: `from fastmcp import Client
-from fastmcp.client.transports import StdioTransport`
