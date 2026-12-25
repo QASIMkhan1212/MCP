@@ -1,5 +1,9 @@
 # MCP Course Code by Module
 
+## Read the full course
+
+Read the complete course in [GitHub Markdown](docs/MCP_Course.md), or download the [original Word document](docs/source/MCP_Course.docx). The Markdown version includes the course diagrams.
+
 Code excerpts from the supplied `MCP_Course.docx`, organized into one folder per module. Each module inventory preserves block-code line breaks and includes inline code references to source paragraph numbers. Excerpts can include fragments, command output, or illustrative examples; they are not all standalone programs.
 
 | Module | Block excerpts | Inline code spans |
