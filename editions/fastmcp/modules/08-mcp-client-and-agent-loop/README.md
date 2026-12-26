@@ -99,7 +99,7 @@ Read `run_agent` top to bottom. It lists the server's tools once and translates 
 **Python source:** [`examples/run_offline.py`](examples/run_offline.py)
 Run `uv run python run_offline.py`. The lines that matter:
 
-```json
+```text
   [approval asked for delete_note {'note_id': 1}] -> no
 model saw (messages, tools): [(1, ['add_note', 'search_notes', 'delete_note', 'export_notes']), (3, ['add_note', 'search_notes', 'delete_note', 'export_notes']), (5, ['add_note', 'search_notes', 'delete_note', 'export_notes'])]
 final answer: I saved the note, but you declined deleting it.

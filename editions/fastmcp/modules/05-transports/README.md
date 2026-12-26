@@ -168,7 +168,7 @@ Read it against the module:
 **Step 4: use the SDK client.** With the server still running, save this as `http_client.py` and run `uv run python http_client.py`. `Client` accepts a URL, finds the right era by itself, and reassembles the stream into a normal result.
 
 **Python source:** [`examples/http_client.py`](examples/http_client.py)
-```json
+```text
 [auto] protocol 2026-07-28
    progress 1.0/2.0: step 1
    progress 2.0/2.0: step 2

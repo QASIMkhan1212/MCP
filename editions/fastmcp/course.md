@@ -1096,7 +1096,7 @@ def polite_failure(sku: str) -> str:
 
 1. Path traversal. In `wire.py`, add this loop just before `server.stdin.close()` and run it again.
 
-```text
+```python
 for uri in ["manuals://returns.md", "manuals://../bookshop_server.py", "manuals://..%2Fbookshop_server.py",
             "manuals://%2E%2E/bookshop_server.py", "manuals://sub/../../bookshop_server.py", "manuals:///etc/passwd"]:
     call(uri, "resources/read", {"uri": uri})
@@ -1679,7 +1679,7 @@ async def main() -> None:
 anyio.run(main)
 ```
 
-```json
+```text
 [auto] protocol 2026-07-28
    progress 1.0/2.0: step 1
    progress 2.0/2.0: step 2
@@ -1778,15 +1778,15 @@ Whether a particular plan includes a feature changes over time, so check the Con
 
 This is the example from the official guide: a ready-made server that lets Claude read and write files in the folders you list. Three details matter. Paths must be absolute. After saving, you must quit Claude Desktop completely and reopen it, because it reads the file only at startup. And the official guide tells you to pin an exact version, as above, and to grant only folders you are comfortable with Claude changing, since the server runs with your user permissions. When something fails, Claude Desktop writes `mcp.log` for connections and `mcp-server-NAME.log` with each server's stderr, under `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows.
 
-**Claude Code.** There is no file to edit; you use the `claude mcp` commands. Everything after `--` is the launch command, and the options before it belong to Claude Code:
+**Claude Code.** There is no file to edit; you use the `claude mcp` commands. Everything after `--` is the launch command, and the options before it belong to Claude Code. Replace the uppercase placeholders with your values; do not type them literally.
 
 ```bash
-claude mcp add [options] <name> -- <command> [args...]
+claude mcp add OPTIONS NAME -- COMMAND ARGS
 claude mcp add --env API_KEY=YOUR_KEY --transport stdio weather -- npx -y weather-mcp-server
 claude mcp add --transport http notion https://mcp.notion.com/mcp
 claude mcp list
-claude mcp get <name>
-claude mcp remove <name>
+claude mcp get NAME
+claude mcp remove NAME
 ```
 
 Inside a session, `/mcp` shows each server's status and handles OAuth sign-in for remote servers. A server can be stored at three scopes:
@@ -2297,7 +2297,7 @@ In a Claude Code session, ask it to save a note and then to find it. You should 
 
 **Experiment 1: build the SQL from a string.** In `search_notes`, replace the whole `rows = db.execute(...)` statement with this single line:
 
-```text
+```python
     rows = db.execute(f"SELECT * FROM notes WHERE text LIKE '{pattern}' OR tags LIKE '{pattern}' ORDER BY id DESC LIMIT {limit}").fetchall()
 ```
 
@@ -2418,7 +2418,7 @@ Annotations are hints. A server can claim `destructive_hint=False` for a tool th
 
 The connector looks like this in the request. It was taken from Anthropic's documentation and not run here, because it needs a public server and an API key:
 
-```text
+```python
 response = client.beta.messages.create(
     model="claude-sonnet-5-5",
     max_tokens=1000,
@@ -2584,7 +2584,7 @@ anyio.run(main)
 
 Run `uv run python run_offline.py`. The lines that matter:
 
-```json
+```text
   [approval asked for delete_note {'note_id': 1}] -> no
 model saw (messages, tools): [(1, ['add_note', 'search_notes', 'delete_note', 'export_notes']), (3, ['add_note', 'search_notes', 'delete_note', 'export_notes']), (5, ['add_note', 'search_notes', 'delete_note', 'export_notes'])]
 final answer: I saved the note, but you declined deleting it.
@@ -3725,7 +3725,7 @@ The tool fetched a page that only your own machine could see and handed it to th
 
 **Step 5: Experiment 3, build a shell command.** Replace the whole body of `check_python_syntax` with these two lines, which look natural and are dangerous:
 
-```text
+```python
     done = subprocess.run(f'"{sys.executable}" -m py_compile {path}', shell=True, capture_output=True, text=True, cwd=ROOT, timeout=30)
     return "Syntax is valid." if done.returncode == 0 else f"Syntax error:\n{done.stderr.strip()}"
 ```
@@ -3918,7 +3918,7 @@ Everything here runs offline on FastMCP 4.2.11 (MCP SDK 2.3.0) with Python 3.13,
 
 **Step 1: Make the shop data.** Save this as `shop_data.py`. It builds six customers and 48 orders from a fixed random seed, so every run sees the same shop. The orders carry the clutter real ones do: UUID identifiers, two addresses, a warehouse bin and an audit trail. Endpoint wrappers tend to hand all of it to the model.
 
-```text
+```python
 """Made-up shop data, the same for every run."""
 import random
 import uuid
@@ -3967,7 +3967,7 @@ CUSTOMERS, ORDERS = build()
 
 **Step 2: Design A, the endpoint wrapper.** Save this as `orders_naive.py`. Each tool is one API endpoint, wrapped the way a first attempt would wrap it. Nothing in it is a bug. It is what you get when each endpoint becomes a tool one for one: the descriptions say nothing the names do not, `list_orders` needs an opaque `user_id` that only `list_users` can supply, every result is the raw record, and `get_order` fails with `not found`, which tells the model nothing about what to do next.
 
-```text
+```python
 """Design A: every API endpoint becomes a tool, and every field comes back."""
 from typing import Any
 
@@ -4166,7 +4166,7 @@ Read it as the model would. From Design A it gets an email address, a marketing 
 
 **Step 5: Measure both designs.** Save this as `harness.py`. It has four parts. The expected answers are worked out straight from the data, not from either server. `Metered` wraps a client and records each tool call and how many characters of text came back. The four plans, `naive_pending`, `naive_newest`, `designed_pending` and `designed_newest`, are the calls a sensible agent would make with each design, written by hand. `measure` runs a plan against a server and also counts the characters in the tool definitions the model would have to read.
 
-```text
+```python
 """A tiny evaluation harness: run the same questions against two server designs and measure the work."""
 import json
 import re
@@ -4745,7 +4745,7 @@ if __name__ == "__main__":
 
 Put one line in `src/notebook_mcp/__init__.py`:
 
-```text
+```python
 """A small MCP server that keeps notes in a SQLite file."""
 ```
 
@@ -4816,7 +4816,7 @@ Three lines of `pyproject.toml` carry the weight. `readme` makes the README the 
 
 **Step 4: Write the check and run it.** The script reads the four files and reports every problem it finds. It uses `jsonschema`, which the `mcp` package already installs.
 
-```text
+```python
 """Check that this server is ready for the MCP Registry. Run it from the project folder."""
 import json
 import re
@@ -4891,7 +4891,7 @@ The first run also prints uv's setup lines. The script makes four checks: the fi
 
 **Step 5: Build the package and look inside it.**
 
-```text
+```python
 """Look inside a built wheel: its files, its command, and the ownership line the registry will read."""
 import re
 import sys
@@ -4938,7 +4938,7 @@ database ready at :memory:
 
 Then run `try_installed.py`. It starts the same command with the SDK's stdio client, sets `NOTEBOOK_DB` to a temporary file, lists the tools and adds a note.
 
-```text
+```python
 """Run the built wheel the way a client would, with uvx, and talk to it over stdio."""
 import sys
 import tempfile
@@ -5200,13 +5200,13 @@ Run it with `uvx deadline-desk`. Set `DESK_DB` to the path of the SQLite file th
 
 `src/deadline_desk/__init__.py` is one line:
 
-```text
+```python
 """An MCP server for course deadlines."""
 ```
 
 **Step 2: Put the acceptance tests in place.** Save this as `tests/test_acceptance.py`. Read it before you run it.
 
-```text
+```python
 """Acceptance tests for Deadline Desk. Run them from the project folder with: uv run pytest"""
 import hashlib
 import json
@@ -5800,7 +5800,7 @@ Two tests fail, for two different reasons. The in-memory test sees text on stdou
 
 **Experiment 2: remove the delete guard.** Delete these two lines from `task_delete`:
 
-```text
+```python
     if not confirm:
         raise ToolError(f"This would delete {line(row)}. Nothing was deleted. Ask the user, then call task_delete again with confirm=true.")
 ```
@@ -5824,11 +5824,11 @@ The call that should have been refused deleted the task: the result the test wou
 
 **Experiment 3: build SQL from strings.** In `task_add`, replace the INSERT line with an f-string:
 
-```text
+```python
     cursor = db.execute("INSERT INTO tasks (course, title, due) VALUES (?, ?, ?)", values)
 ```
 
-```text
+```python
     cursor = db.execute(f"INSERT INTO tasks (course, title, due) VALUES ('{values[0]}', '{values[1]}', '{values[2]}')")
 ```
 
@@ -5894,11 +5894,11 @@ Now the same text is stored for what it is: a strange title. An exercise for you
 
 **Experiment 4: change one description.** In `tasks_find`, put parentheses around three words of the docstring:
 
-```text
+```python
     """Find tasks by course, status and due date, soonest due first. Use this for any question about what is due."""
 ```
 
-```text
+```python
     """Find tasks by course, status and due date (soonest due first). Use this for any question about what is due."""
 ```
 
@@ -5968,7 +5968,7 @@ Undo all four changes and run the suite once more. You should see `18 passed` ag
 
 Copy `server.schema.json`, `check_release.py` and `check_wheel.py` from your Lab 12 folder into this one. If you need the schema again, Lab 12 says where to get it. In `check_release.py`, change the one place that names the package folder, so that the line reads as below. Lab 12's version says `notebook_mcp` there.
 
-```text
+```python
     code = (ROOT / "src" / "deadline_desk" / "server.py").read_text()
 ```
 
@@ -6009,7 +6009,7 @@ The wheel holds the package and not the tests, the `deadline-desk` command point
 
 **Step 7: Run the built package the way a host would.** The tests run the source folder. A host runs the installed package, so run that too. Save this as `try_installed.py`. It starts the wheel with `uvx`, as a host configuration would, and talks to it over stdio with the SDK client.
 
-```text
+```python
 """Run the built wheel the way a client would, with uvx, and talk to it over stdio."""
 import sys
 import tempfile
@@ -6262,7 +6262,7 @@ What `server/discover` answers. This is how a client learns what a server can do
 
 A legacy-era client opens with a handshake instead. These are the first two lines it sends (Module 2 shows the replies):
 
-```json
+```text
 {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "hand", "version": "0.1"}}}
 {"jsonrpc": "2.0", "method": "notifications/initialized"}
 ```
@@ -6375,7 +6375,7 @@ async def main() -> None:
 anyio.run(main)
 ```
 
-```json
+```text
 ['add', 'divide']
 5 False
 Error executing tool divide: b cannot be zero. Send a non-zero b. True
@@ -6474,14 +6474,14 @@ You need to install a suitable plugin for your async framework, for example:
 | Build a wheel and a source archive | `uv build` |
 | Run a built wheel without installing it | `uvx --from dist/NAME.whl ENTRY_POINT` |
 
-**Claude Code.** These are the forms from Module 6:
+**Claude Code.** These are the forms from Module 6. Replace the uppercase placeholders with your values; do not type them literally.
 
 ```bash
-claude mcp add [options] <name> -- <command> [args...]
-claude mcp add --transport http <name> <url>
+claude mcp add OPTIONS NAME -- COMMAND ARGS
+claude mcp add --transport http NAME URL
 claude mcp list
-claude mcp get <name>
-claude mcp remove <name>
+claude mcp get NAME
+claude mcp remove NAME
 ```
 
 | Option | What it does |
@@ -6730,7 +6730,7 @@ Find the symptom, read the likely cause, then do the fix. The error text in the 
 
 I could not run the course on Windows, so this script checks the parts that behave differently there, on your own computer. It confirms that Python, uv and the FastMCP is in place, that non-English letters pass through files and pipes unchanged, and that a server in a folder with a space in its name works over stdio and over HTTP on 127.0.0.1. It also shows whether a proxy or firewall rule gets in the way of localhost. It writes only inside a temporary folder, and the first run can take a minute while uv downloads FastMCP. Save the script below as `windows_check.py`.
 
-```text
+```python
 """Check the parts of the MCP course that behave differently on Windows.
 
 Run it with:   uv run --with "fastmcp==4.2.11" python windows_check.py

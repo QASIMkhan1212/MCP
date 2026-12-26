@@ -58,15 +58,15 @@ Whether a particular plan includes a feature changes over time, so check the Con
 
 This is the example from the official guide: a ready-made server that lets Claude read and write files in the folders you list. Three details matter. Paths must be absolute. After saving, you must quit Claude Desktop completely and reopen it, because it reads the file only at startup. And the official guide tells you to pin an exact version, as above, and to grant only folders you are comfortable with Claude changing, since the server runs with your user permissions. When something fails, Claude Desktop writes `mcp.log` for connections and `mcp-server-NAME.log` with each server's stderr, under `~/Library/Logs/Claude` on macOS and `%APPDATA%\Claude\logs` on Windows.
 
-**Claude Code.** There is no file to edit; you use the `claude mcp` commands. Everything after `--` is the launch command, and the options before it belong to Claude Code:
+**Claude Code.** There is no file to edit; you use the `claude mcp` commands. Everything after `--` is the launch command, and the options before it belong to Claude Code. Replace the uppercase placeholders with your values; do not type them literally.
 
 ```bash
-claude mcp add [options] <name> -- <command> [args...]
+claude mcp add OPTIONS NAME -- COMMAND ARGS
 claude mcp add --env API_KEY=YOUR_KEY --transport stdio weather -- npx -y weather-mcp-server
 claude mcp add --transport http notion https://mcp.notion.com/mcp
 claude mcp list
-claude mcp get <name>
-claude mcp remove <name>
+claude mcp get NAME
+claude mcp remove NAME
 ```
 
 Inside a session, `/mcp` shows each server's status and handles OAuth sign-in for remote servers. A server can be stored at three scopes:
