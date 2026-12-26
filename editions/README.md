@@ -1,8 +1,8 @@
 # Course Editions
 
-Choose an implementation edition:
+Choose one implementation and follow its 13 modules in order. Every module folder contains the full lesson in `README.md`; runnable Python files and tests are colocated in `examples/` when that module has standalone code.
 
-- [`mcp-python-sdk/`](mcp-python-sdk/) — official MCP Python SDK 2.x edition
-- [`fastmcp/`](fastmcp/) — FastMCP 4.x edition
+- [MCP Python SDK 2.x](mcp-python-sdk/README.md) — build with the official SDK APIs.
+- [FastMCP 4.x](fastmcp/README.md) — build with FastMCP decorators and client helpers.
 
-The editions share the same protocol curriculum and module numbering. Implementation files and terminology differ by framework.
+The curriculum is shared. Code and framework-specific guidance differ by edition.

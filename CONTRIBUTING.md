@@ -4,7 +4,7 @@ Thank you for helping improve this repository.
 
 ## Repository layout
 
-The repository has two edition folders:
+The repository has two edition folders. Each module README is the complete lesson; module-specific runnable code and tests live beside it in `examples/`:
 
 - `editions/mcp-python-sdk/` for the official MCP Python SDK course
 - `editions/fastmcp/` for the FastMCP 4.x course
@@ -20,22 +20,22 @@ Keep module numbering and protocol concepts aligned across editions.
 
 ## Editing the course
 
-The authoritative source is the supplied DOCX. When correcting the Markdown edition:
+The full-course Markdown files provide a continuous reading version, and each module README provides the same lesson in the module-first layout. Keep both copies aligned when changing course material:
 
-1. Make the same change in the corresponding module guide or code inventory where applicable.
+1. Make the change in the full-course Markdown and the matching module README in each affected edition.
 2. Preserve code block boundaries and language labels.
 3. Keep diagrams in `editions/mcp-python-sdk/docs/assets/` and update relative image paths.
 4. Use descriptive headings and complete sentences.
 
-## Editing module code inventories
+## Editing runnable examples
 
-Code extracted from the DOCX should include:
+Keep runnable Python examples in the matching module's `examples/` folder. Before adding or updating an example:
 
-- the source paragraph or section reference;
-- complete code when a block is complete;
-- a clear indication that fragments or sample output are illustrative.
+- test it with the dependencies and setup described in the lesson;
+- document external services, credentials, and environment variables it requires;
+- keep illustrative snippets and command output in the lesson rather than presenting them as standalone programs.
 
-Do not present a course fragment as a complete runnable project unless it has been tested and documented as such.
+Do not present an untested course fragment as a complete runnable project.
 
 ## Validation
 

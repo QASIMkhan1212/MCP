@@ -1,37 +1,32 @@
-# FastMCP Edition
+# FastMCP Course
 
-This is a FastMCP-specific edition of the MCP course. It keeps the protocol and architecture lessons from the original course and replaces SDK implementation details with FastMCP 4.x APIs.
+Learn MCP through FastMCP 4.x. This edition follows the same protocol curriculum as the MCP Python SDK edition, while using FastMCP APIs in its Python lessons and examples.
 
-## Read the edition
+## Start learning
 
-- [Full FastMCP course](course.md)
-- [Runnable Hello example](examples/hello/README.md)
-- [Original MCP SDK edition](../mcp-python-sdk/README.md)
-- [Original DOCX source](../mcp-python-sdk/docs/source/MCP_Course.docx)
-- [Conversion and adaptation notes](CONVERSION_NOTES.md)
+Open [Module 01 — Why MCP exists](modules/01-why-mcp-exists/) and continue through the modules in order. Each module README is the complete lesson; its `examples/` folder contains the related runnable code and tests when available.
 
-## Module navigation
+## Module index
 
-| Module | FastMCP guide |
-| --- | --- |
-| 01 — Why MCP exists | [Module guide](modules/01-why-mcp-exists/) |
-| 02 — Protocol architecture | [Module guide](modules/02-protocol-architecture/) |
-| 03 — Server features | [Module guide](modules/03-server-features/) |
-| 04 — Client features | [Module guide](modules/04-client-features/) |
-| 05 — Transports | [Module guide](modules/05-transports/) |
-| 06 — Using MCP in practice | [Module guide](modules/06-using-mcp-in-practice/) |
-| 07 — Python server | [Module guide](modules/07-python-server/) |
-| 08 — MCP client and agent loop | [Module guide](modules/08-mcp-client-and-agent-loop/) |
-| 09 — Remote authorization | [Module guide](modules/09-remote-authorization/) |
-| 10 — Security | [Module guide](modules/10-security/) |
-| 11 — Agent-centered server design | [Module guide](modules/11-agent-centered-server-design/) |
-| 12 — Ecosystem and publishing | [Module guide](modules/12-ecosystem-and-publishing/) |
-| 13 — Deadline Desk capstone | [Module guide](modules/13-deadline-desk-capstone/) |
+| # | Module | Topic |
+| ---: | --- | --- |
+| 01 | [Why MCP exists](modules/01-why-mcp-exists/) | The problem MCP solves |
+| 02 | [Protocol architecture](modules/02-protocol-architecture/) | Hosts, clients, servers, and JSON-RPC |
+| 03 | [Server features](modules/03-server-features/) | Tools, resources, and prompts |
+| 04 | [Client features](modules/04-client-features/) | Elicitation and client capabilities |
+| 05 | [Transports](modules/05-transports/) | stdio and Streamable HTTP |
+| 06 | [Using MCP in practice](modules/06-using-mcp-in-practice/) | Hosts, connectors, and configuration |
+| 07 | [Build a Python server](modules/07-python-server/) | Lifespan, context, logging, and tests |
+| 08 | [Build a client and agent loop](modules/08-mcp-client-and-agent-loop/) | Hosts, model calls, and tool loops |
+| 09 | [Remote authorization](modules/09-remote-authorization/) | OAuth and protected servers |
+| 10 | [Security](modules/10-security/) | Threats and defensive testing |
+| 11 | [Agent-centered server design](modules/11-agent-centered-server-design/) | Tool contracts and evaluation |
+| 12 | [Ecosystem and publishing](modules/12-ecosystem-and-publishing/) | Governance, registries, and releases |
+| 13 | [Deadline Desk capstone](modules/13-deadline-desk-capstone/) | Build, secure, test, and ship |
 
-## Framework differences
+## Setup and reference
 
-- Decorators use `@mcp.tool`, `@mcp.resource(...)`, and `@mcp.prompt` rather than MCP SDK builder methods.
-- Server setup starts with `FastMCP(...)`.
-- The FastMCP client and `StdioTransport` are used for local and in-memory testing.
-- HTTP uses `mcp.run(transport="http", ...)` in this edition.
-- Shared startup state uses a FastMCP lifespan and `Context`; avoid global mutable state.
+- [Full course in one document](course.md)
+- [Runnable Hello starter project](examples/hello/README.md)
+- [MCP Python SDK edition](../mcp-python-sdk/README.md)
+- [Adaptation notes](CONVERSION_NOTES.md)
