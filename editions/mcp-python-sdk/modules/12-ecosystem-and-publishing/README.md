@@ -257,22 +257,10 @@ notebook-mcp/
 
 Copy your Lab 7 `server.py` to `src/notebook_mcp/server.py`. At the bottom, replace the `if __name__ == "__main__":` block with a `main` function that the package can name as its command:
 
-```python
-def main() -> None:
-    """The command that clients run: it speaks MCP over stdin and stdout."""
-    mcp.run()
-
-
-if __name__ == "__main__":
-    main()
-```
-
+**Python source:** [`examples/src/notebook_mcp/server.py`](examples/src/notebook_mcp/server.py)
 Put one line in `src/notebook_mcp/__init__.py`:
 
-```text
-"""A small MCP server that keeps notes in a SQLite file."""
-```
-
+**Python source:** [`examples/src/notebook_mcp/__init__.py`](examples/src/notebook_mcp/__init__.py)
 **Step 2: Describe the package.** Write `pyproject.toml` and `README.md`.
 
 ```toml
@@ -340,95 +328,17 @@ Three lines of `pyproject.toml` carry the weight. `readme` makes the README the 
 
 **Step 4: Write the check and run it.** The script reads the four files and reports every problem it finds. It uses `jsonschema`, which the `mcp` package already installs.
 
-```text
-"""Check that this server is ready for the MCP Registry. Run it from the project folder."""
-import json
-import re
-import sys
-import tomllib
-from pathlib import Path
-
-from jsonschema.validators import validator_for
-
-ROOT = Path(__file__).parent
-
-
-def problems() -> list[str]:
-    found: list[str] = []
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    server = json.loads((ROOT / "server.json").read_text())
-    schema = json.loads((ROOT / "server.schema.json").read_text())
-    readme = (ROOT / "README.md").read_text()
-    code = (ROOT / "src" / "notebook_mcp" / "server.py").read_text()
-
-    # 1. The file matches the official schema.
-    validator = validator_for(schema)(schema)
-    for error in sorted(validator.iter_errors(server), key=lambda e: list(e.path)):
-        where = "/".join(str(part) for part in error.path) or "(top level)"
-        found.append(f"server.json {where}: {error.message}")
-
-    # 2. It points at the package you actually build.
-    package = (server.get("packages") or [{}])[0]
-    if package.get("identifier") != project["name"]:
-        found.append(f"server.json package {package.get('identifier')!r} is not the PyPI name {project['name']!r}")
-
-    # 3. Every place that states a version states the same one.
-    declared = re.search(r'MCPServer\([^)]*version="([^"]+)"', code)
-    versions = {
-        "pyproject.toml": project["version"],
-        "server.json": server.get("version"),
-        "server.json package": package.get("version"),
-        "MCPServer(version=...)": declared.group(1) if declared else None,
-    }
-    if len(set(versions.values())) != 1:
-        found.append(f"versions disagree: {versions}")
-
-    # 4. PyPI will show the README, and the registry reads the ownership line from it.
-    if project.get("readme") != "README.md":
-        found.append("pyproject.toml must set readme = 'README.md', because the registry reads the ownership line from it")
-    marker = re.search(r"mcp-name:\s*(\S+?)(?:\s|-->|$)", readme)
-    if marker is None:
-        found.append("README.md has no 'mcp-name: <server name>' line, so the registry cannot verify ownership")
-    elif marker.group(1) != server.get("name"):
-        found.append(f"README mcp-name {marker.group(1)!r} does not match server.json name {server.get('name')!r}")
-    return found
-
-
-if __name__ == "__main__":
-    issues = problems()
-    for issue in issues:
-        print("PROBLEM:", issue)
-    if not issues:
-        print("OK: server.json is valid and consistent with pyproject.toml, the code and the README.")
-    sys.exit(1 if issues else 0)
-```
-
+**Python source:** [`examples/check_release.py`](examples/check_release.py)
 ```bash
 uv run python check_release.py
 ```
 
-```text
-OK: server.json is valid and consistent with pyproject.toml, the code and the README.
-```
-
+**Python source:** [`examples/check_release.py`](examples/check_release.py)
 The first run also prints uv's setup lines. The script makes four checks: the file matches the schema, the package it names is the one you build, the version is the same in `pyproject.toml`, `server.json`, its package entry and `MCPServer(... version=...)`, and the README carries an ownership line that matches the name. The exit status is 0 when all pass and 1 otherwise, so you can run it in CI before every release.
 
 **Step 5: Build the package and look inside it.**
 
-```text
-"""Look inside a built wheel: its files, its command, and the ownership line the registry will read."""
-import re
-import sys
-import zipfile
-
-with zipfile.ZipFile(sys.argv[1]) as wheel:
-    names = wheel.namelist()
-    print("\n".join(names))
-    print(wheel.read(next(n for n in names if n.endswith("entry_points.txt"))).decode().strip())
-    description = wheel.read(next(n for n in names if n.endswith("METADATA"))).decode()
-    print(re.findall(r"mcp-name:\s*\S+", description))
-```
-
+**Python source:** [`examples/check_wheel.py`](examples/check_wheel.py)
 ```bash
 uv build
 uv run python check_wheel.py dist/notebook_mcp-0.1.0-py3-none-any.whl
@@ -462,36 +372,7 @@ database ready at :memory:
 
 Then run `try_installed.py`. It starts the same command with the SDK's stdio client, sets `NOTEBOOK_DB` to a temporary file, lists the tools and adds a note.
 
-```text
-"""Run the built wheel the way a client would, with uvx, and talk to it over stdio."""
-import sys
-import tempfile
-from pathlib import Path
-
-import anyio
-
-from mcp import Client, StdioServerParameters
-
-
-async def main(wheel: str) -> None:
-    with tempfile.TemporaryDirectory() as folder:
-        database = Path(folder) / "notes.db"
-        server = StdioServerParameters(
-            command="uvx",
-            args=["--from", str(Path(wheel).resolve()), "notebook-mcp"],
-            env={"NOTEBOOK_DB": str(database)},
-        )
-        async with Client(server) as client:
-            tools = await client.list_tools()
-            print("tools:", [tool.name for tool in tools.tools])
-            result = await client.call_tool("add_note", {"text": "installed from the wheel"})
-            print("add_note ->", result.content[0].text)
-        print("database file created:", database.exists())
-
-
-anyio.run(main, sys.argv[1])
-```
-
+**Python source:** [`examples/try_installed.py`](examples/try_installed.py)
 ```bash
 uv run python try_installed.py dist/notebook_mcp-0.1.0-py3-none-any.whl
 ```

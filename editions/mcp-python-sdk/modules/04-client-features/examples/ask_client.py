@@ -17,6 +17,11 @@ async def say_no(context: ClientRequestContext, params: ElicitRequestParams) -> 
     return ElicitResult(action="decline")
 
 
+async def dismiss(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
+    print("   the server asks:", params.message)
+    return ElicitResult(action="cancel")
+
+
 async def order(label: str, **client_options) -> None:
     async with Client(mcp, **client_options) as client:
         print(f"{label}  [protocol {client.protocol_version}]")
@@ -30,6 +35,7 @@ async def order(label: str, **client_options) -> None:
 async def main() -> None:
     await order("auto mode, user says yes", elicitation_callback=say_yes)
     await order("auto mode, user says no", elicitation_callback=say_no)
+    await order("auto mode, user dismisses the question", elicitation_callback=dismiss)
     await order("legacy mode, user says yes", mode="legacy", elicitation_callback=say_yes)
     await order("auto mode, no callback registered")
 

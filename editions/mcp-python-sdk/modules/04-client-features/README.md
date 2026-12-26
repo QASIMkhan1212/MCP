@@ -143,82 +143,10 @@ You will build a checkout server whose `place_order` tool asks for confirmation 
 
 **Step 1:** save this as `checkout_server.py`. The resolver `confirm_order` reads the tool's own `skus` argument by name. For a cheap order it returns the answer itself and nothing is asked. For an expensive one it returns `Elicit(...)`, which tells the SDK to ask the user. In the tool, `confirm` is annotated `ElicitationResult[Confirm]`, so the whole outcome is injected and the tool handles all four cases: accepted yes, accepted no, declined and cancelled.
 
-```python
-from typing import Annotated, Literal
-
-from pydantic import BaseModel, Field
-
-from mcp.server import MCPServer
-from mcp.server.mcpserver import (
-    AcceptedElicitation,
-    CancelledElicitation,
-    DeclinedElicitation,
-    Elicit,
-    ElicitationResult,
-    Resolve,
-)
-
-mcp = MCPServer("Checkout", version="0.1.0")
-
-PRICES = {"BK-001": 9.99, "BK-002": 8.99, "BK-003": 10.99}
-LIMIT = 15.00
-Sku = Literal["BK-001", "BK-002", "BK-003"]
-
-
-class Confirm(BaseModel):
-    ok: bool = Field(description="Place this order?")
-
-
-async def confirm_order(skus: list[Sku]) -> Confirm | Elicit[Confirm]:
-    """Resolver: only ask when the order is expensive."""
-    total = round(sum(PRICES[s] for s in skus), 2)
-    if total <= LIMIT:
-        return Confirm(ok=True)
-    return Elicit(f"The total is ${total:.2f}. Place the order?", Confirm)
-
-
-@mcp.tool()
-async def place_order(
-    skus: list[Sku],
-    confirm: Annotated[ElicitationResult[Confirm], Resolve(confirm_order)],
-) -> str:
-    """Place an order for the given SKUs. Asks the user first when the total is over $15."""
-    match confirm:
-        case AcceptedElicitation(data=Confirm(ok=True)):
-            return f"Order placed for {len(skus)} book(s)."
-        case AcceptedElicitation():
-            return "Order not placed: you chose not to."
-        case DeclinedElicitation():
-            return "Order not placed: the user declined."
-        case CancelledElicitation():
-            return "Order not placed: the user dismissed the question."
-
-
-if __name__ == "__main__":
-    mcp.run()
-```
-
+**Python source:** [`examples/checkout_server.py`](examples/checkout_server.py)
 **Step 2:** check what the model is shown. Save this as `schema_peek.py` and run `uv run python schema_peek.py`.
 
-```python
-import json
-
-import anyio
-
-from mcp import Client
-
-from checkout_server import mcp
-
-
-async def main() -> None:
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-        print(json.dumps(tools.tools[0].input_schema, indent=2))
-
-
-anyio.run(main)
-```
-
+**Python source:** [`examples/schema_peek.py`](examples/schema_peek.py)
 The schema lists only `skus`, as an array of the three allowed SKUs:
 
 ```json
@@ -249,61 +177,7 @@ There is no `confirm` field. The model fills in `skus` and nothing else, so it c
 
 **Step 3:** talk to the server by hand. This script starts it over stdio and speaks the 2026-07-28 protocol with no SDK client in between, so you see every field. Save it as `ask_wire.py` and run `uv run python ask_wire.py`.
 
-```python
-import json
-import subprocess
-import sys
-
-BASE = {
-    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": {"name": "ask", "version": "0.1"},
-}
-CAN_ASK = {"io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}}}
-CANNOT_ASK = {"io.modelcontextprotocol/clientCapabilities": {}}
-
-server = subprocess.Popen(
-    [sys.executable, "checkout_server.py"],
-    stdin=subprocess.PIPE,
-    stdout=subprocess.PIPE,
-    stderr=subprocess.DEVNULL,
-    text=True,
-    encoding="utf-8",
-)
-next_id = 0
-
-
-def call(label: str, params: dict, caps: dict = CAN_ASK) -> dict:
-    global next_id
-    next_id += 1
-    request = {"jsonrpc": "2.0", "id": next_id, "method": "tools/call", "params": {**params, "_meta": {**BASE, **caps}}}
-    print(f"--- {label} (id {next_id})")
-    server.stdin.write(json.dumps(request) + "\n")
-    server.stdin.flush()
-    reply = json.loads(server.stdout.readline())
-    body = reply.get("error") or {k: v for k, v in reply["result"].items() if k != "_meta"}
-    if "requestState" in body:
-        body["requestState"] = body["requestState"][:20] + "..."  # shortened for display only
-    print(json.dumps(body, indent=2) if "inputRequests" in body else json.dumps(body))
-    return reply
-
-
-cheap = {"name": "place_order", "arguments": {"skus": ["BK-001"]}}
-pricey = {"name": "place_order", "arguments": {"skus": ["BK-001", "BK-003"]}}
-
-call("cheap order: no question needed", cheap)
-call("client that cannot be asked", pricey, CANNOT_ASK)
-first = call("pricey order: the server returns a question", pricey)
-result = first["result"]
-(key,) = result["inputRequests"]
-state = result["requestState"]
-answer = {"action": "accept", "content": {"ok": True}}
-call("retry with the answer", {**pricey, "inputResponses": {key: answer}, "requestState": state})
-call("retry again, user says no", {**pricey, "inputResponses": {key: {"action": "decline"}}, "requestState": state})
-call("retry with a tampered state", {**pricey, "inputResponses": {key: answer}, "requestState": state[:-4] + "AAAA"})
-server.stdin.close()
-server.wait(timeout=10)
-```
-
+**Python source:** [`examples/ask_wire.py`](examples/ask_wire.py)
 Expected output on mcp 2.3.0. The text after `v1.` in `requestState` is different on every run.
 
 ```text
@@ -357,46 +231,7 @@ Read the output against the module:
 
 **Step 4:** use the SDK client. `Client` runs the retry loop for you, so the only thing you write is the callback that answers the question. Save this as `ask_client.py` and run `uv run python ask_client.py`.
 
-```python
-import anyio
-
-from mcp import Client, MCPError
-from mcp.client import ClientRequestContext
-from mcp.types import ElicitRequestParams, ElicitResult
-
-from checkout_server import mcp
-
-
-async def say_yes(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
-    print("   the server asks:", params.message)
-    return ElicitResult(action="accept", content={"ok": True})
-
-
-async def say_no(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
-    print("   the server asks:", params.message)
-    return ElicitResult(action="decline")
-
-
-async def order(label: str, **client_options) -> None:
-    async with Client(mcp, **client_options) as client:
-        print(f"{label}  [protocol {client.protocol_version}]")
-        try:
-            result = await client.call_tool("place_order", {"skus": ["BK-001", "BK-003"]})
-            print("   result:", result.content[0].text)
-        except MCPError as exc:
-            print("   MCPError:", exc.code, exc.message)
-
-
-async def main() -> None:
-    await order("auto mode, user says yes", elicitation_callback=say_yes)
-    await order("auto mode, user says no", elicitation_callback=say_no)
-    await order("legacy mode, user says yes", mode="legacy", elicitation_callback=say_yes)
-    await order("auto mode, no callback registered")
-
-
-anyio.run(main)
-```
-
+**Python source:** [`examples/ask_client.py`](examples/ask_client.py)
 Expected output:
 
 ```text
@@ -419,48 +254,7 @@ In the first two runs the client found out that the server speaks 2026-07-28, re
 
 **Experiment 1: replay the state.** Save this as `replay.py`. It gets a question, answers it, and then presents the same state again in two other situations: with different arguments, and to a freshly restarted server.
 
-```python
-import json
-import subprocess
-import sys
-
-BASE = {
-    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": {"name": "exp", "version": "0.1"},
-    "io.modelcontextprotocol/clientCapabilities": {"elicitation": {"form": {}}},
-}
-
-
-def start():
-    return subprocess.Popen([sys.executable, "checkout_server.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
-
-
-def call(p, id_, params):
-    p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": id_, "method": "tools/call", "params": {**params, "_meta": BASE}}) + "\n")
-    p.stdin.flush()
-    return json.loads(p.stdout.readline())
-
-
-def summary(reply):
-    if "error" in reply:
-        return f"error {reply['error']['code']} {reply['error']['message']}"
-    r = reply["result"]
-    return f"{r['resultType']}: {r['content'][0]['text'] if 'content' in r else '(question)'}"
-
-
-a = start()
-q = call(a, 1, {"name": "place_order", "arguments": {"skus": ["BK-001", "BK-003"]}})["result"]
-(key,) = q["inputRequests"]
-ok = {key: {"action": "accept", "content": {"ok": True}}}
-print("same arguments, same process      ->", summary(call(a, 2, {"name": "place_order", "arguments": {"skus": ["BK-001", "BK-003"]}, "inputResponses": ok, "requestState": q["requestState"]})))
-print("different arguments, same process ->", summary(call(a, 3, {"name": "place_order", "arguments": {"skus": ["BK-002", "BK-003"]}, "inputResponses": ok, "requestState": q["requestState"]})))
-a.stdin.close(); a.wait(timeout=10)
-b = start()
-print("same arguments, restarted server  ->", summary(call(b, 1, {"name": "place_order", "arguments": {"skus": ["BK-001", "BK-003"]}, "inputResponses": ok, "requestState": q["requestState"]})))
-b.stdin.close(); b.wait(timeout=10)
-```
-
+**Python source:** [`examples/replay.py`](examples/replay.py)
 ```text
 same arguments, same process      -> complete: Order placed for 2 book(s).
 different arguments, same process -> error -32602 Invalid or expired requestState
@@ -469,27 +263,13 @@ same arguments, restarted server  -> error -32602 Invalid or expired requestStat
 
 The state is bound to the original request, so changed arguments are refused. The default key is generated when the server process starts, so after a restart no state from before can be verified, and the client has to start the order again. This is the failure you will actually meet in practice, and it is not an attack. Several server copies behind a load balancer hit the same wall, because each copy has its own key.
 
-**Experiment 2: share a key.** In `checkout_server.py`, add `RequestStateSecurity` to the import list from `mcp.server.mcpserver`, and replace the line that creates the server with these two lines. Then run `replay.py` again.
-
-```text
-KEY = b"lab-only-secret-0123456789-abcdefghijklmnop"  # at least 32 bytes; keep real keys out of source code
-mcp = MCPServer("Checkout", version="0.1.0", request_state_security=RequestStateSecurity(keys=[KEY]))
-```
+**Experiment 2: share a key.** In `checkout_server.py`, add `RequestStateSecurity` to the imports and configure `MCPServer` with the same test key on each server instance. Use a secret store for real keys; never hard-code them. Then run `replay.py` again.
 
 The third line of output now reads `complete: Order placed for 2 book(s).` while the second still fails. With one shared key, any copy of the server can verify state minted by another, and state survives a restart. Real keys come from a secret store, are at least 32 bytes and never sit in source code. The SDK docs describe how to rotate them without dropping requests in flight: `keys[0]` signs new state and every key in the list verifies, so you list the new key second, then first, then retire the old one. Undo the edit if you want the original behaviour back.
 
 **Experiment 3: the fourth case.** The tool handles accept-yes, accept-no, decline and cancel. So far the lab only produced the first three. In `ask_client.py`, add this function above `order`, and add the `await` line inside `main()` just before the last one.
 
-```python
-async def dismiss(context: ClientRequestContext, params: ElicitRequestParams) -> ElicitResult:
-    print("   the server asks:", params.message)
-    return ElicitResult(action="cancel")
-
-
-# inside main(), before the "no callback registered" line:
-await order("auto mode, user dismisses the question", elicitation_callback=dismiss)
-```
-
+**Python source:** [`examples/ask_client.py`](examples/ask_client.py)
 The new run prints this:
 
 ```text

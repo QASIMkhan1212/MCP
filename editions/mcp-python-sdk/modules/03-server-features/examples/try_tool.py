@@ -9,6 +9,7 @@ import anyio
 from mcp import Client
 
 from bookshop_server import mcp
+import failure_examples  # noqa: F401
 
 
 def parse_arguments(items: list[str]) -> dict:

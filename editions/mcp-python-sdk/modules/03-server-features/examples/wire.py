@@ -37,7 +37,15 @@ call("missing argument", "tools/call", {"name": "get_book", "arguments": {}})
 call("tool error", "tools/call", {"name": "get_book", "arguments": {"sku": "BK-999"}})
 call("resource not found", "resources/read", {"uri": "books://BK-999"})
 call("no template matches", "resources/read", {"uri": "nothing://here"})
-call("path traversal", "resources/read", {"uri": "manuals://../bookshop_server.py"})
+for uri in [
+    "manuals://returns.md",
+    "manuals://../bookshop_server.py",
+    "manuals://..%2Fbookshop_server.py",
+    "manuals://%2E%2E/bookshop_server.py",
+    "manuals://sub/../../bookshop_server.py",
+    "manuals:///etc/passwd",
+]:
+    call(uri, "resources/read", {"uri": uri})
 call("prompt missing argument", "prompts/get", {"name": "recommend", "arguments": {}})
 call("prompt unknown", "prompts/get", {"name": "nope", "arguments": {}})
 call("method not found", "tools/delete", {})

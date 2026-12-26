@@ -137,81 +137,12 @@ The example asks for a confirmation only when the total exceeds $15. It does not
 
 **Step 1: save this server as `checkout_server.py`.**
 
-```python
-from fastmcp import Context, FastMCP
-from fastmcp.exceptions import ToolError
-from mcp.types import ElicitRequest, ElicitRequestFormParams, ElicitResult, InputRequiredResult
-from pydantic import BaseModel, Field
-
-mcp = FastMCP("Checkout", version="0.1.0")
-PRICES = {"BK-001": 9.99, "BK-002": 8.99, "BK-003": 10.99}
-
-
-class Confirmation(BaseModel):
-    ok: bool = Field(description="Place this order?")
-
-
-@mcp.tool
-def place_order(skus: list[str], ctx: Context) -> str | InputRequiredResult:
-    """Place an order, asking before spending more than $15."""
-    if any(sku not in PRICES for sku in skus):
-        raise ToolError("Unknown SKU. Choose one of the listed books.")
-    total = round(sum(PRICES[sku] for sku in skus), 2)
-    if total <= 15:
-        return f"Order placed for {len(skus)} book(s)."
-
-    responses = ctx.input_responses or {}
-    answer = responses.get("confirmation")
-    if answer is None:
-        return InputRequiredResult(
-            inputRequests={
-                "confirmation": ElicitRequest(
-                    params=ElicitRequestFormParams(
-                        message=f"The total is ${total:.2f}. Place the order?",
-                        requestedSchema=Confirmation.model_json_schema(),
-                    )
-                )
-            },
-            requestState=str(total),
-        )
-    if not isinstance(answer, ElicitResult):
-        raise ToolError("The confirmation response was missing or invalid.")
-    if answer.action == "accept" and answer.content and answer.content.get("ok") is True:
-        return f"Order placed for {len(skus)} book(s)."
-    if answer.action == "cancel":
-        return "Order not placed: confirmation was cancelled."
-    return "Order not placed: confirmation was declined."
-
-
-if __name__ == "__main__":
-    mcp.run()
-```
-
+**Python source:** [`examples/checkout_server.py`](examples/checkout_server.py)
 `requestState` is opaque to the client and sealed by FastMCP before it crosses the wire. The tool recomputes the total from its validated arguments on retry; it does not trust the state token as authorization.
 
 **Step 2: let FastMCP's client answer the form.** Save this as `ask_client.py` beside the server and run it with `uv run python ask_client.py`.
 
-```python
-import anyio
-
-from fastmcp import Client
-from checkout_server import mcp
-
-
-async def confirm_yes(message, response_type, params, context):
-    print("The server asks:", message)
-    return {"ok": True}
-
-
-async def main() -> None:
-    async with Client(mcp, elicitation_handler=confirm_yes) as client:
-        result = await client.call_tool("place_order", {"skus": ["BK-001", "BK-003"]})
-        print(result.content[0].text)
-
-
-anyio.run(main)
-```
-
+**Python source:** [`examples/ask_client.py`](examples/ask_client.py)
 Expected output:
 
 ```text

@@ -9,6 +9,7 @@ import anyio
 from fastmcp import Client
 
 from bookshop_server import mcp
+import failure_examples  # noqa: F401
 
 
 def parse_arguments(items: list[str]) -> dict:
@@ -37,7 +38,7 @@ def result_data(value: object) -> dict:
 
 async def main(name: str, arguments: dict) -> None:
     async with Client(mcp) as client:
-        result = await client.call_tool(name, arguments)
+        result = await client.call_tool(name, arguments, raise_on_error=False)
         print(json.dumps(result_data(result), indent=2, default=encode))
 
 

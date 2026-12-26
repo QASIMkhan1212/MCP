@@ -71,25 +71,7 @@ Annotations are hints. A server can claim `destructive_hint=False` for a tool th
 | Control over each call | Full: approvals, logging, truncation, retries | The API runs the calls; you configure which tools are enabled |
 | Setup | A loop like the one below | A request parameter and a beta header |
 
-The connector looks like this in the request. It was taken from Anthropic's documentation and not run here, because it needs a public server and an API key:
-
-```text
-response = client.beta.messages.create(
-    model="claude-sonnet-5-5",
-    max_tokens=1000,
-    messages=[{"role": "user", "content": "What tools do you have available?"}],
-    mcp_servers=[
-        {
-            "type": "url",
-            "url": "https://your-server.example.com/mcp",
-            "name": "example-mcp",
-            "authorization_token": "YOUR_TOKEN",
-        }
-    ],
-    tools=[{"type": "mcp_toolset", "mcp_server_name": "example-mcp"}],
-    betas=["mcp-client-2025-11-20"],
-)
-```
+The request example, taken from Anthropic's documentation, is in [`examples/anthropic_mcp_connector.py`](examples/anthropic_mcp_connector.py). It was not run here because it needs a public server and an API key.
 
 Each server in `mcp_servers` must be used by exactly one `mcp_toolset` in `tools`, whose `mcp_server_name` matches. Per-tool settings go in the toolset's `default_config` and `configs`, for example `enabled` and `defer_loading`. The documentation page also says the connector is not covered by zero data retention arrangements. Beta header names change over time, so check the connector page before you copy this. Choose your own client when the server is local or private, when you need approvals, or when you need more than tools. Choose the connector for a quick integration with a public, tools-only server.
 
@@ -109,134 +91,12 @@ uv keeps `mcp==2.3.0` and adds `anthropic`. Both packages pull in an HTTP librar
 
 **Step 2: write the loop.** Save this as `agent.py` next to `server.py`:
 
-```python
-import json
-from collections.abc import Awaitable, Callable
-from typing import Any
-
-import anthropic
-from anthropic.types import Message
-
-from mcp import Client
-from mcp.types import CallToolResult, TextContent, Tool
-
-MODEL = "claude-sonnet-5-5"
-MAX_TURNS = 8
-MAX_RESULT_CHARS = 20_000
-
-# A "model" is anything that takes the conversation and the tool list and returns a Message.
-Ask = Callable[[list[dict[str, Any]], list[dict[str, Any]]], Awaitable[Message]]
-Approve = Callable[[Tool, dict[str, Any]], Awaitable[bool]]
-
-
-def to_api_tool(tool: Tool) -> dict[str, Any]:
-    """Translate an MCP tool definition into the shape the Messages API expects."""
-    return {"name": tool.name, "description": tool.description or "", "input_schema": tool.input_schema}
-
-
-def result_text(result: CallToolResult) -> str:
-    """Flatten a tool result into text for the model, and cap its size."""
-    parts = [b.text for b in result.content if isinstance(b, TextContent)]
-    if not parts and result.structured_content is not None:
-        parts = [json.dumps(result.structured_content)]
-    text = "\n".join(parts) or "(the tool returned no text)"
-    if len(text) > MAX_RESULT_CHARS:
-        text = text[:MAX_RESULT_CHARS] + "\n[truncated]"
-    return text
-
-
-def anthropic_ask(**client_options: Any) -> Ask:
-    api = anthropic.AsyncAnthropic(**client_options)  # reads ANTHROPIC_API_KEY from the environment
-
-    async def ask(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Message:
-        return await api.messages.create(model=MODEL, max_tokens=1024, tools=tools, messages=messages)
-
-    return ask
-
-
-async def run_agent(client: Client, ask: Ask, prompt: str, approve: Approve) -> str:
-    listed = (await client.list_tools()).tools
-    by_name = {t.name: t for t in listed}
-    api_tools = [to_api_tool(t) for t in listed]
-    messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
-
-    for _ in range(MAX_TURNS):
-        reply = await ask(messages, api_tools)
-        messages.append({"role": "assistant", "content": reply.content})
-
-        if reply.stop_reason != "tool_use":
-            return "".join(b.text for b in reply.content if b.type == "text")
-
-        results: list[dict[str, Any]] = []
-        for block in reply.content:
-            if block.type != "tool_use":
-                continue
-            tool = by_name.get(block.name)
-            if tool is None:
-                outcome, is_error = f"Unknown tool {block.name}.", True
-            elif tool.annotations and tool.annotations.destructive_hint and not await approve(tool, block.input):
-                outcome, is_error = "The user declined to run this tool.", True
-            else:
-                result = await client.call_tool(block.name, block.input)
-                outcome, is_error = result_text(result), bool(result.is_error)
-            results.append({"type": "tool_result", "tool_use_id": block.id, "content": outcome, "is_error": is_error})
-        messages.append({"role": "user", "content": results})
-
-    return f"Stopped after {MAX_TURNS} turns without a final answer."
-```
-
+**Python source:** [`examples/agent.py`](examples/agent.py)
 Read `run_agent` top to bottom. It lists the server's tools once and translates them. Each turn it asks the model, stores the model's reply in the conversation, and returns the text when the model is not asking for a tool. Otherwise it answers every `tool_use` block, with the three possible outcomes visible in the `if`: an unknown name, a destructive tool the person refused, or a real call. `ask` and `approve` are parameters, not hard-coded, which is what makes the next two steps possible. The model is just a function from conversation to message.
 
 **Step 3: run it without any model.** Save this as `run_offline.py`. It builds a pretend model that returns three prepared replies: save a note, try to delete it, then give a final answer. The replies are real `anthropic` `Message` objects, so the loop sees the same types it would see from the API.
 
-```python
-import anyio
-from anthropic.types import Message, TextBlock, ToolUseBlock, Usage
-
-from mcp import Client
-
-from agent import run_agent
-from server import mcp
-
-
-def message(*blocks, stop_reason):
-    return Message(id="msg_fake", type="message", role="assistant", model="scripted", content=list(blocks),
-                   stop_reason=stop_reason, stop_sequence=None, usage=Usage(input_tokens=0, output_tokens=0))
-
-
-def scripted(*replies):
-    """A pretend model that returns the prepared replies in order and records what it was shown."""
-    queue, seen = list(replies), []
-
-    async def ask(messages, tools):
-        seen.append((len(messages), [t["name"] for t in tools]))
-        return queue.pop(0)
-
-    ask.seen = seen
-    return ask
-
-
-async def approve_no(tool, args):
-    print(f"  [approval asked for {tool.name} {args}] -> no")
-    return False
-
-
-async def main():
-    ask = scripted(
-        message(TextBlock(type="text", text="Saving that."), ToolUseBlock(type="tool_use", id="toolu_1", name="add_note", input={"text": "buy milk"}), stop_reason="tool_use"),
-        message(ToolUseBlock(type="tool_use", id="toolu_2", name="delete_note", input={"note_id": 1}), stop_reason="tool_use"),
-        message(TextBlock(type="text", text="I saved the note, but you declined deleting it."), stop_reason="end_turn"),
-    )
-    async with Client(mcp) as client:
-        answer = await run_agent(client, ask, "Save 'buy milk' then delete it.", approve_no)
-        left = await client.call_tool("search_notes", {"query": "milk"})
-    print("model saw (messages, tools):", ask.seen)
-    print("final answer:", answer)
-    print("notes still in database:", [n["text"] for n in left.structured_content["result"]])
-
-anyio.run(main)
-```
-
+**Python source:** [`examples/run_offline.py`](examples/run_offline.py)
 Run `uv run python run_offline.py`. The lines that matter:
 
 ```json
@@ -250,47 +110,7 @@ The database log lines also appear, on stderr. Read the result against the loop.
 
 **Step 4: check the real request.** The scripted model skips the real API client, so the next script keeps it and replaces only the network. Save this as `run_wire.py`. It points the real `anthropic_ask` at a fake HTTP server that answers with two canned replies, and prints what your host sent.
 
-```python
-import json
-
-import anyio
-import httpx2 as httpx
-
-from mcp import Client
-
-from agent import anthropic_ask, run_agent
-from server import mcp
-
-requests = []
-replies = [
-    {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5", "stop_reason": "tool_use", "stop_sequence": None,
-     "content": [{"type": "tool_use", "id": "toolu_1", "name": "add_note", "input": {"text": "buy milk"}}], "usage": {"input_tokens": 1, "output_tokens": 1}},
-    {"id": "msg_2", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5", "stop_reason": "end_turn", "stop_sequence": None,
-     "content": [{"type": "text", "text": "Done."}], "usage": {"input_tokens": 1, "output_tokens": 1}},
-]
-
-
-def handler(request: httpx.Request) -> httpx.Response:
-    requests.append(json.loads(request.content))
-    return httpx.Response(200, json=replies.pop(0))
-
-
-async def deny(tool, args):
-    return False
-
-
-async def main():
-    ask = anthropic_ask(api_key="not-a-real-key", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    async with Client(mcp) as client:
-        print("answer:", await run_agent(client, ask, "Save 'buy milk'.", deny))
-    first, second = requests
-    print("model:", first["model"], "| tools:", [t["name"] for t in first["tools"]])
-    print("add_note tool as sent:", json.dumps(first["tools"][0])[:230], "...")
-    print("second request, last message:", json.dumps(second["messages"][-1]))
-
-anyio.run(main)
-```
-
+**Python source:** [`examples/run_wire.py`](examples/run_wire.py)
 ```text
 answer: Done.
 model: claude-sonnet-5-5 | tools: ['add_note', 'search_notes', 'delete_note', 'export_notes']
@@ -302,35 +122,7 @@ This is the proof that the translation is right at the byte level. The `input_sc
 
 **Step 5: run it for real.** This step needs your own API key and spends a little of your API credit, so it is the one part I could not run for you. Create a key in the Anthropic Console, then set it in your shell as `ANTHROPIC_API_KEY`. Never paste a key into a file you might commit. Save this as `run_real.py`. This version launches the server as a subprocess over stdio, exactly as Claude Desktop does, and asks you in the terminal before any destructive call:
 
-```python
-import os
-import sys
-
-import anyio
-
-from mcp import Client, StdioServerParameters
-
-from agent import anthropic_ask, run_agent
-
-
-async def approve_by_asking(tool, args) -> bool:
-    answer = await anyio.to_thread.run_sync(input, f"Allow {tool.name} {args}? [y/N] ")
-    return answer.strip().lower() == "y"
-
-
-async def main(prompt: str) -> None:
-    server = StdioServerParameters(
-        command="uv",
-        args=["run", "server.py"],
-        env={"NOTEBOOK_DB": os.path.abspath("notes.db")},
-    )
-    async with Client(server) as client:
-        print(await run_agent(client, anthropic_ask(), prompt, approve_by_asking))
-
-
-anyio.run(main, " ".join(sys.argv[1:]) or "What notes do I have?")
-```
-
+**Python source:** [`examples/run_real.py`](examples/run_real.py)
 Run `uv run python run_real.py "Save a note to buy milk, then show me all my notes"`. What I verified without a key: the stdio launch works (the server starts, lists its four tools and accepts a call), and with no key set the script stops with this error rather than doing anything:
 
 ```text

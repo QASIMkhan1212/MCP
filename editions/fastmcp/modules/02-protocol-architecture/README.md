@@ -170,93 +170,10 @@ uv add "fastmcp>=4.2.11,<5"
 
 Step 2: save this server as `hello_server.py`. It has one tool, one resource template and one prompt.
 
-```python
-from fastmcp import FastMCP
-
-mcp = FastMCP("Hello", version="0.1.0")
-
-
-@mcp.tool
-def add(a: int, b: int) -> int:
-    """Add two integers."""
-    return a + b
-
-
-@mcp.resource("greeting://{name}")
-def greeting(name: str) -> str:
-    """A personalised greeting."""
-    return f"Hello, {name}!"
-
-
-@mcp.prompt
-def review(code: str) -> str:
-    """Ask the model to review a piece of code."""
-    return f"Please review this code and list any bugs:\n\n{code}"
-
-
-if __name__ == "__main__":
-    mcp.run()
-```
-
+**Python source:** [`examples/hello_server.py`](examples/hello_server.py)
 Step 3: save this driver as `hand_client.py`. It starts the server as a child process, writes one JSON message per line to its input, and prints each raw reply. That is all the stdio transport is.
 
-```python
-import json
-import subprocess
-import sys
-
-MODE = sys.argv[1] if len(sys.argv) > 1 else "modern"
-
-META = {
-    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": {"name": "hand", "version": "0.1"},
-    "io.modelcontextprotocol/clientCapabilities": {},
-}
-
-server = subprocess.Popen(
-    [sys.executable, "hello_server.py"],
-    stdin=subprocess.PIPE,
-    stdout=subprocess.PIPE,
-    text=True,
-    encoding="utf-8",
-)
-
-
-def send(message: dict, expect_reply: bool = True) -> None:
-    line = json.dumps(message)
-    print(">>>", line)
-    server.stdin.write(line + "\n")
-    server.stdin.flush()
-    if expect_reply:
-        print("<<<", json.dumps(json.loads(server.stdout.readline()), indent=2))
-
-
-def modern(id_: int, method: str, params: dict | None = None) -> dict:
-    return {
-        "jsonrpc": "2.0",
-        "id": id_,
-        "method": method,
-        "params": {**(params or {}), "_meta": META},
-    }
-
-
-if MODE == "modern":
-    send(modern(1, "server/discover"))
-    send(modern(2, "tools/list"))
-    send(modern(3, "tools/call", {"name": "add", "arguments": {"a": 2, "b": 3}}))
-else:
-    send({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-          "params": {"protocolVersion": "2025-11-25", "capabilities": {},
-                     "clientInfo": {"name": "hand", "version": "0.1"}}})
-    send({"jsonrpc": "2.0", "method": "notifications/initialized"}, expect_reply=False)
-    send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-    send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-          "params": {"name": "add", "arguments": {"a": 2, "b": 3}}})
-
-server.stdin.close()  # end of input tells a stdio server to shut down
-server.wait(timeout=10)
-```
-
+**Python source:** [`examples/hand_client.py`](examples/hand_client.py)
 Step 4: run the modern session. You should see the discovery result shown earlier, the tool list with the `add` tool and its generated schema, and the result `5`.
 
 ```bash

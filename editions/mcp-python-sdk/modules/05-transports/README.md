@@ -96,51 +96,10 @@ Two labs in one: first the stdio trap, then a real HTTP server that you probe wi
 
 **Step 1: the stdout trap.** Save this server as `noisy_server.py`. It looks harmless: a startup message and a print inside the tool.
 
-```python
-from mcp.server import MCPServer
-
-print("starting up...", flush=True)  # a harmless-looking line
-
-mcp = MCPServer("Noisy")
-
-
-@mcp.tool()
-def ping() -> str:
-    """Say pong."""
-    print("handling ping", flush=True)
-    return "pong"
-
-
-if __name__ == "__main__":
-    mcp.run()
-```
-
+**Python source:** [`examples/noisy_server.py`](examples/noisy_server.py)
 Save this client as `noisy_probe.py`. It sends one request and shows the first two lines the server writes to stdout, and what went to stderr.
 
-```python
-import json
-import subprocess
-import sys
-
-server = subprocess.Popen([sys.executable, "noisy_server.py"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True, encoding="utf-8")
-meta = {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": {"name": "p", "version": "1"},
-        "io.modelcontextprotocol/clientCapabilities": {}}
-server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ping", "arguments": {}, "_meta": meta}}) + "\n")
-server.stdin.flush()
-for number in (1, 2):
-    line = server.stdout.readline()
-    print(f"stdout line {number}: {line.strip()[:110]}")
-    try:
-        json.loads(line)
-        print("   -> valid JSON")
-    except json.JSONDecodeError:
-        print("   -> NOT JSON: a client would fail here")
-server.stdin.close()
-server.wait(timeout=10)
-print("stderr:", server.stderr.read().strip()[:200])
-```
-
+**Python source:** [`examples/noisy_probe.py`](examples/noisy_probe.py)
 Run `uv run python noisy_probe.py`. Expected output on mcp 2.3.0:
 
 ```text
@@ -155,85 +114,10 @@ Two different things happened. The `print` inside the tool ran while the server 
 
 **Step 2: serve over HTTP.** Save this as `http_server.py` and run it with `uv run python http_server.py`. Leave it running; it listens on port 8765.
 
-```python
-from mcp.server import MCPServer
-from mcp.server.mcpserver import Context
-
-mcp = MCPServer("Transports", version="0.1.0")
-
-
-@mcp.tool()
-def add(a: int, b: int) -> int:
-    """Add two numbers."""
-    return a + b
-
-
-@mcp.tool()
-async def count_to(n: int, ctx: Context) -> str:
-    """Count to n, reporting progress after every step."""
-    for i in range(1, n + 1):
-        await ctx.report_progress(i, total=n, message=f"step {i}")
-    return f"counted to {n}"
-
-
-if __name__ == "__main__":
-    mcp.run(transport="streamable-http", host="127.0.0.1", port=8765)
-```
-
+**Python source:** [`examples/http_server.py`](examples/http_server.py)
 **Step 3: probe it with raw requests.** In a second terminal, save this as `probe.py` and run `uv run python probe.py`. It sends eight requests, some correct and some deliberately wrong, so you can see how the transport rules show up.
 
-```python
-import json
-import urllib.error
-import urllib.request
-
-URL = "http://127.0.0.1:8765/mcp"
-META = {
-    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-    "io.modelcontextprotocol/clientInfo": {"name": "probe", "version": "0.1"},
-    "io.modelcontextprotocol/clientCapabilities": {},
-}
-GOOD = {
-    "Content-Type": "application/json",
-    "Accept": "application/json, text/event-stream",
-    "MCP-Protocol-Version": "2026-07-28",
-    "Mcp-Method": "tools/call",
-    "Mcp-Name": "add",
-}
-
-
-def body(params: dict) -> bytes:
-    meta = {**META, **params.pop("_meta", {})}
-    return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {**params, "_meta": meta}}).encode()
-
-
-def send(label: str, data: bytes | None, headers: dict, method: str = "POST") -> None:
-    print(f"--- {label}")
-    request = urllib.request.Request(URL, data=data, headers=headers, method=method)
-    try:
-        response = urllib.request.urlopen(request, timeout=10)
-    except urllib.error.HTTPError as error:
-        response = error
-    text = response.read().decode("utf-8").strip()
-    print(f"HTTP {response.status}  content-type: {response.headers.get('content-type')}")
-    print(text[:700] if text else "(empty body)")
-
-
-add = body({"name": "add", "arguments": {"a": 2, "b": 3}})
-send("1. a correct request", add, GOOD)
-send("2. Mcp-Name header disagrees with the body", add, {**GOOD, "Mcp-Name": "count_to"})
-send("3. Mcp-Method header missing", add, {k: v for k, v in GOOD.items() if k != "Mcp-Method"})
-future = body({"name": "add", "arguments": {"a": 2, "b": 3}, "_meta": {"io.modelcontextprotocol/protocolVersion": "2031-01-01"}})
-send("4. a protocol version the server does not know", future, {**GOOD, "MCP-Protocol-Version": "2031-01-01"})
-send("5. GET on the MCP endpoint", None, {"Accept": "text/event-stream"}, method="GET")
-send("6. request from a foreign Origin", add, {**GOOD, "Origin": "https://evil.example"})
-count = body({"name": "count_to", "arguments": {"n": 2}, "_meta": {"progressToken": "t1"}})
-send("7. a tool that reports progress", count, {**GOOD, "Mcp-Name": "count_to"})
-
-legacy = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "old", "version": "1"}}}).encode()
-send("8. an old-style initialize handshake", legacy, {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
-```
-
+**Python source:** [`examples/probe.py`](examples/probe.py)
 Expected output on mcp 2.3.0:
 
 ```text
@@ -283,27 +167,7 @@ Read it against the module:
 
 **Step 4: use the SDK client.** With the server still running, save this as `http_client.py` and run `uv run python http_client.py`. `Client` accepts a URL, finds the right era by itself, and reassembles the stream into a normal result.
 
-```python
-import anyio
-
-from mcp import Client
-
-
-async def show(progress: float, total: float | None, message: str | None) -> None:
-    print(f"   progress {progress}/{total}: {message}")
-
-
-async def main() -> None:
-    for mode in ("auto", "legacy"):
-        async with Client("http://127.0.0.1:8765/mcp", mode=mode) as client:
-            print(f"[{mode}] protocol {client.protocol_version}")
-            result = await client.call_tool("count_to", {"n": 2}, progress_callback=show)
-            print("   result:", result.content[0].text)
-
-
-anyio.run(main)
-```
-
+**Python source:** [`examples/http_client.py`](examples/http_client.py)
 ```json
 [auto] protocol 2026-07-28
    progress 1.0/2.0: step 1
